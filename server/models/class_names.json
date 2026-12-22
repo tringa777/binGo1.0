@@ -4,5 +4,8 @@
   "metal",
   "paper",
   "plastic",
-  "trash"
+  "trash",
+  "organic",
+  "textile",
+  "ewaste"
 ]

@@ -18,7 +18,7 @@ from dotenv import load_dotenv
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.concurrency import run_in_threadpool
-from PIL import Image, ImageFilter, ImageStat
+from PIL import Image, ImageFilter, ImageOps, ImageStat
 from torchvision import models, transforms
 import json
 
@@ -27,8 +27,12 @@ load_dotenv(Path(__file__).resolve().parent.parent / ".env")
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("classifier_api")
 
-ALLOWED_CLASSES = {"cardboard", "glass", "metal", "paper", "plastic", "trash"}
-CLASS_ORDER = ["cardboard", "glass", "metal", "paper", "plastic", "trash"]
+# Used when class_names.json is missing; otherwise that file decides which
+# classes the model has and in what order.
+CLASS_ORDER = ["cardboard", "glass", "metal", "paper", "plastic", "trash", "organic", "textile", "ewaste"]
+ALLOWED_CLASSES = set(CLASS_ORDER)
+# heuristic_infer() only has color/texture rules for these.
+HEURISTIC_CLASSES = CLASS_ORDER[:6]
 MODEL_DIR = Path(os.environ.get("TRASH_MODEL_DIR", str(Path(__file__).resolve().parent / "models")))
 CLASS_FILE = MODEL_DIR / "class_names.json"
 WEIGHTS_FILE = MODEL_DIR / "trash_classifier.pth"
@@ -125,9 +129,8 @@ def load_inference_bundle() -> dict[str, Any]:
             loaded_class_names = json.load(file)
 
         if isinstance(loaded_class_names, list) and len(loaded_class_names) > 0:
-            filtered = [str(name).lower().strip() for name in loaded_class_names if str(name).lower().strip() in ALLOWED_CLASSES]
-            if filtered:
-                class_names = filtered
+            # Keep every name: position in this list is the model's output index.
+            class_names = [str(name).lower().strip() for name in loaded_class_names]
 
     if not WEIGHTS_FILE.exists():
         return {
@@ -144,7 +147,7 @@ def load_inference_bundle() -> dict[str, Any]:
     model = models.mobilenet_v2(weights=None)
     num_features = model.classifier[1].in_features
     model.classifier[1] = nn.Linear(num_features, len(class_names))
-    model.load_state_dict(torch.load(WEIGHTS_FILE, map_location=device))
+    model.load_state_dict(torch.load(WEIGHTS_FILE, map_location=device, weights_only=True))
 
     model.to(device)
     model.eval()
@@ -165,6 +168,16 @@ def load_inference_bundle() -> dict[str, Any]:
         "mode": "model",
         "weights_file": str(WEIGHTS_FILE),
     }
+
+
+def upright(image: Image.Image) -> Image.Image:
+    """Phones often store a photo sideways plus an EXIF tag saying how to
+    turn it. Apply that tag; if it is malformed, use the photo as stored."""
+    try:
+        return ImageOps.exif_transpose(image)
+    except Exception:
+        logger.warning("Ignoring unreadable EXIF orientation", exc_info=True)
+        return image
 
 
 def image_features(image: Image.Image) -> dict[str, float]:
@@ -262,11 +275,11 @@ def heuristic_infer(image: Image.Image) -> tuple[str, float]:
         ),
     }
 
-    ordered_scores = [scores[category] for category in CLASS_ORDER]
+    ordered_scores = [scores[category] for category in HEURISTIC_CLASSES]
     score_tensor = torch.tensor(ordered_scores, dtype=torch.float32)
     probabilities = torch.softmax(score_tensor, dim=0)
     best_index = int(torch.argmax(probabilities).item())
-    return CLASS_ORDER[best_index], float(probabilities[best_index].item())
+    return HEURISTIC_CLASSES[best_index], float(probabilities[best_index].item())
 
 
 def infer(image: Image.Image) -> tuple[str, float]:
@@ -348,6 +361,8 @@ async def classify(request: Request, image: UploadFile = File(...)) -> dict[str,
         logger.warning("Rejected upload: could not decode as an image", exc_info=True)
         # Never echo the raw decoder exception back to the client.
         raise HTTPException(status_code=400, detail="Invalid image file")
+
+    pil_image = upright(pil_image)
 
     mode = "fallback"
     try:

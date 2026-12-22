@@ -11,12 +11,15 @@ failing (verify_bearer_token no-ops without it, matching production
 behavior for a bare setup with no auth wiring).
 """
 import io
+import json
 import sys
 from pathlib import Path
 
 import pytest
+import torch
 from fastapi.testclient import TestClient
 from PIL import Image
+from torchvision import models
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import classifier_api  # noqa: E402
@@ -111,6 +114,107 @@ class TestClassify:
 
         assert statuses[:3] == [200, 200, 200]
         assert 429 in statuses[3:]
+
+
+SIX_CLASSES = ["cardboard", "glass", "metal", "paper", "plastic", "trash"]
+NINE_CLASSES = SIX_CLASSES + ["organic", "textile", "ewaste"]
+
+
+@pytest.fixture
+def install_checkpoint(tmp_path, monkeypatch):
+    """Returns a function that makes the API serve a random-weight model.
+    With `always`, the output layer is set to answer that class every time."""
+
+    def install(class_names, always=None):
+        torch.manual_seed(0)
+        model = models.mobilenet_v2(weights=None, num_classes=len(class_names))
+        if always:
+            head = model.classifier[1]
+            torch.nn.init.zeros_(head.weight)
+            torch.nn.init.zeros_(head.bias)
+            head.bias.data[class_names.index(always)] = 10.0
+        torch.save(model.state_dict(), tmp_path / "trash_classifier.pth")
+        (tmp_path / "class_names.json").write_text(json.dumps(class_names))
+        classifier_api.load_inference_bundle.cache_clear()
+
+    monkeypatch.setattr(classifier_api, "CLASS_FILE", tmp_path / "class_names.json")
+    monkeypatch.setattr(classifier_api, "WEIGHTS_FILE", tmp_path / "trash_classifier.pth")
+    yield install
+    classifier_api.load_inference_bundle.cache_clear()
+
+
+class TestCheckpoints:
+    @pytest.mark.parametrize(
+        ("class_names", "category"),
+        [(NINE_CLASSES, name) for name in NINE_CLASSES] + [(SIX_CLASSES, name) for name in SIX_CLASSES],
+        ids=lambda value: value if isinstance(value, str) else f"{len(value)}-class",
+    )
+    def test_each_output_maps_to_its_class(self, client, install_checkpoint, class_names, category):
+        install_checkpoint(class_names, always=category)
+        res = client.post(
+            "/classify",
+            files={"image": ("test.jpg", make_test_jpeg(), "image/jpeg")},
+        )
+        assert res.status_code == 200
+        body = res.json()
+        assert set(body) == {"category", "confidence", "mode"}
+        assert body["category"] == category
+        assert body["confidence"] > 0.99
+        assert body["mode"] == "model"
+
+    @pytest.mark.parametrize("class_names", [NINE_CLASSES, SIX_CLASSES], ids=["9-class", "6-class"])
+    def test_health_lists_the_checkpoint_classes(self, client, install_checkpoint, class_names):
+        install_checkpoint(class_names)
+        body = client.get("/health").json()
+        assert body["mode"] == "model"
+        assert body["classes"] == class_names
+
+
+class TestExifOrientation:
+    ORIENTATION_TAG = 0x0112
+    # Orientation value -> how a camera would have stored the upright photo.
+    STORED_AS = {
+        3: Image.Transpose.ROTATE_180,
+        6: Image.Transpose.ROTATE_90,
+        8: Image.Transpose.ROTATE_270,
+    }
+
+    @staticmethod
+    def upright_photo() -> Image.Image:
+        photo = Image.new("RGB", (120, 200), (30, 60, 200))
+        photo.paste((230, 40, 30), (0, 0, 120, 60))
+        photo.paste((40, 200, 60), (0, 60, 40, 200))
+        return photo
+
+    def post_png(self, client, photo, orientation=None):
+        exif = Image.Exif()
+        if orientation:
+            exif[self.ORIENTATION_TAG] = orientation
+        buf = io.BytesIO()
+        photo.save(buf, format="PNG", exif=exif)  # lossless, so pixels compare exactly
+        return client.post("/classify", files={"image": ("test.png", buf.getvalue(), "image/png")})
+
+    @pytest.mark.parametrize("orientation", STORED_AS)
+    def test_model_sees_the_photo_upright(self, client, monkeypatch, orientation):
+        seen = []
+
+        def fake_infer(image):
+            seen.append(image.convert("RGB"))
+            return "glass", 0.9
+
+        monkeypatch.setattr(classifier_api, "infer", fake_infer)
+        photo = self.upright_photo()
+        res = self.post_png(client, photo.transpose(self.STORED_AS[orientation]), orientation)
+        assert res.status_code == 200
+        assert seen[0].size == photo.size
+        assert seen[0].tobytes() == photo.tobytes()
+
+    def test_malformed_exif_does_not_reject_the_photo(self, client, monkeypatch):
+        def broken(image):
+            raise SyntaxError("not a TIFF file")
+
+        monkeypatch.setattr(classifier_api.ImageOps, "exif_transpose", broken)
+        assert self.post_png(client, self.upright_photo()).status_code == 200
 
 
 class TestAuth:

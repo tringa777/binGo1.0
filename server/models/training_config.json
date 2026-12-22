@@ -1,21 +1,45 @@
 {
-  "model_version": "trashnet-mobilenetv2-v1",
-  "architecture": "mobilenet_v2 (torchvision, ImageNet-pretrained) + Linear(1280, 6) head",
+  "model_version": "openimages-mobilenetv2-v2",
+  "architecture": "mobilenet_v2 (torchvision) + Linear(1280, 9) head",
+  "starting_checkpoint": "6-class TrashNet model (trashnet-mobilenetv2-v1), itself started from ImageNet",
   "dataset": {
-    "name": "TrashNet",
-    "source": "https://huggingface.co/datasets/garythung/trashnet (dataset-resized.zip)",
-    "license": "MIT",
-    "total_images": 2527,
-    "train_size": 1766,
-    "val_size": 377,
-    "test_size": 384,
-    "train_class_counts": {
-      "cardboard": 282,
-      "glass": 350,
-      "metal": 287,
-      "paper": 415,
-      "plastic": 337,
-      "trash": 95
+    "name": "Open Images V7 selection (build_openimages_dataset.py)",
+    "source": "https://storage.googleapis.com/openimages/web/index.html",
+    "license": "annotations CC BY 4.0, images listed as CC BY 2.0",
+    "class_counts": {
+      "train": {
+        "cardboard": 954,
+        "glass": 1800,
+        "metal": 1337,
+        "paper": 1103,
+        "plastic": 657,
+        "organic": 1705,
+        "textile": 1800,
+        "ewaste": 1729,
+        "trash": 332
+      },
+      "val": {
+        "cardboard": 112,
+        "glass": 89,
+        "metal": 88,
+        "paper": 63,
+        "plastic": 48,
+        "organic": 112,
+        "textile": 112,
+        "ewaste": 112,
+        "trash": 31
+      },
+      "test": {
+        "cardboard": 168,
+        "glass": 134,
+        "metal": 133,
+        "paper": 94,
+        "plastic": 71,
+        "organic": 168,
+        "textile": 168,
+        "ewaste": 168,
+        "trash": 47
+      }
     }
   },
   "class_names": [
@@ -24,7 +48,10 @@
     "metal",
     "paper",
     "plastic",
-    "trash"
+    "trash",
+    "organic",
+    "textile",
+    "ewaste"
   ],
   "preprocessing": {
     "resize": [
@@ -44,141 +71,81 @@
   },
   "training": {
     "seed": 42,
-    "batch_size": 32,
-    "phase1_epochs": 8,
-    "phase1_lr": 0.001,
-    "phase2_epochs": 6,
-    "phase2_lr": 0.0001,
-    "class_imbalance_handling": "WeightedRandomSampler (inverse class frequency) on training set only",
-    "augmentation": "RandomResizedCrop, RandomHorizontalFlip, RandomRotation(15), ColorJitter \u2014 train split only"
+    "epochs": 9,
+    "batch_size": 48,
+    "optimizer": "AdamW with OneCycleLR",
+    "features_lr": 0.0004,
+    "head_lr": 0.003,
+    "weight_decay": 0.02,
+    "label_smoothing": 0.08,
+    "frozen_blocks": 4,
+    "class_imbalance_handling": "sampling by inverse square root of class size, training split only",
+    "augmentation": "RandomResizedCrop, RandomHorizontalFlip, RandomRotation(20), ColorJitter; training split only"
   },
-  "best_val_accuracy": 0.8726790450928382,
+  "best_val_macro_recall": 0.8799125750859579,
   "history": [
     {
-      "phase": "phase1-head",
       "epoch": 1,
-      "train_loss": 1.353780294531199,
-      "train_acc": 0.5028312570781427,
-      "val_loss": 0.9554621575681853,
-      "val_acc": 0.726790450928382,
-      "seconds": 54.84037208557129
+      "train_loss": 1.2375550473792643,
+      "val_acc": 0.8148630857467651,
+      "val_macro_recall": 0.820849723286099,
+      "seconds": 253.77410578727722
     },
     {
-      "phase": "phase1-head",
       "epoch": 2,
-      "train_loss": 0.8852074679539941,
-      "train_acc": 0.6947904869762175,
-      "val_loss": 0.7553589468925638,
-      "val_acc": 0.7612732095490716,
-      "seconds": 55.024197816848755
+      "train_loss": 0.9255080497214563,
+      "val_acc": 0.8122555613517761,
+      "val_macro_recall": 0.8314650687906477,
+      "seconds": 287.1800489425659
     },
     {
-      "phase": "phase1-head",
       "epoch": 3,
-      "train_loss": 0.7749044486107399,
-      "train_acc": 0.7355605889014722,
-      "val_loss": 0.6826159535099404,
-      "val_acc": 0.7771883289124668,
-      "seconds": 57.64216208457947
+      "train_loss": 0.8128107074443801,
+      "val_acc": 0.8200782537460327,
+      "val_macro_recall": 0.82624927494261,
+      "seconds": 242.0484836101532
     },
     {
-      "phase": "phase1-head",
       "epoch": 4,
-      "train_loss": 0.7082080108325587,
-      "train_acc": 0.7587768969422424,
-      "val_loss": 0.6674414449408452,
-      "val_acc": 0.7957559681697612,
-      "seconds": 58.69881463050842
+      "train_loss": 0.732574419884742,
+      "val_acc": 0.855280339717865,
+      "val_macro_recall": 0.8528236150741577,
+      "seconds": 362.2954378128052
     },
     {
-      "phase": "phase1-head",
       "epoch": 5,
-      "train_loss": 0.6396967502034534,
-      "train_acc": 0.7842582106455266,
-      "val_loss": 0.6947836632437668,
-      "val_acc": 0.7718832891246684,
-      "seconds": 65.98620557785034
+      "train_loss": 0.7010157601239813,
+      "val_acc": 0.8539765477180481,
+      "val_macro_recall": 0.8601213097572327,
+      "seconds": 307.5824360847473
     },
     {
-      "phase": "phase1-head",
       "epoch": 6,
-      "train_loss": 0.597224076296438,
-      "train_acc": 0.7950169875424689,
-      "val_loss": 0.5459948368666975,
-      "val_acc": 0.8275862068965517,
-      "seconds": 65.09542036056519
+      "train_loss": 0.6426573473692946,
+      "val_acc": 0.8644067645072937,
+      "val_macro_recall": 0.8737346728642782,
+      "seconds": 278.6746668815613
     },
     {
-      "phase": "phase1-head",
       "epoch": 7,
-      "train_loss": 0.6014442842787011,
-      "train_acc": 0.7933182332955833,
-      "val_loss": 0.5622915506995325,
-      "val_acc": 0.8222811671087533,
-      "seconds": 63.40574288368225
+      "train_loss": 0.6077343532304723,
+      "val_acc": 0.8722294569015503,
+      "val_macro_recall": 0.8799125750859579,
+      "seconds": 239.94359350204468
     },
     {
-      "phase": "phase1-head",
       "epoch": 8,
-      "train_loss": 0.5785710097776804,
-      "train_acc": 0.7927519818799547,
-      "val_loss": 0.63377622900338,
-      "val_acc": 0.7957559681697612,
-      "seconds": 67.62324523925781
+      "train_loss": 0.5762524888988285,
+      "val_acc": 0.8617992401123047,
+      "val_macro_recall": 0.8667951358689202,
+      "seconds": 236.99772953987122
     },
     {
-      "phase": "phase2-finetune",
-      "epoch": 1,
-      "train_loss": 0.4647144951339756,
-      "train_acc": 0.8397508493771234,
-      "val_loss": 0.559433403160591,
-      "val_acc": 0.8249336870026526,
-      "seconds": 72.26199555397034
-    },
-    {
-      "phase": "phase2-finetune",
-      "epoch": 2,
-      "train_loss": 0.3679390879746607,
-      "train_acc": 0.8737259343148358,
-      "val_loss": 0.47442027507473367,
-      "val_acc": 0.8461538461538461,
-      "seconds": 70.47515678405762
-    },
-    {
-      "phase": "phase2-finetune",
-      "epoch": 3,
-      "train_loss": 0.28325007143741554,
-      "train_acc": 0.9009060022650056,
-      "val_loss": 0.4707154958886873,
-      "val_acc": 0.8381962864721485,
-      "seconds": 64.07676291465759
-    },
-    {
-      "phase": "phase2-finetune",
-      "epoch": 4,
-      "train_loss": 0.24191846439481995,
-      "train_acc": 0.9156285390713477,
-      "val_loss": 0.46392392543013594,
-      "val_acc": 0.870026525198939,
-      "seconds": 65.44382286071777
-    },
-    {
-      "phase": "phase2-finetune",
-      "epoch": 5,
-      "train_loss": 0.1964844145547358,
-      "train_acc": 0.9377123442808607,
-      "val_loss": 0.4574782364564486,
-      "val_acc": 0.8647214854111406,
-      "seconds": 63.25876331329346
-    },
-    {
-      "phase": "phase2-finetune",
-      "epoch": 6,
-      "train_loss": 0.1743285045415872,
-      "train_acc": 0.9445073612684032,
-      "val_loss": 0.4182818021318957,
-      "val_acc": 0.8726790450928382,
-      "seconds": 64.33617734909058
+      "epoch": 9,
+      "train_loss": 0.5641314228878745,
+      "val_acc": 0.8670143485069275,
+      "val_macro_recall": 0.8772879110442268,
+      "seconds": 238.81608986854553
     }
   ]
 }
