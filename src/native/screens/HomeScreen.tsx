@@ -1,136 +1,144 @@
 import { useCallback, useState } from "react";
-import { View, Text, TouchableOpacity, ScrollView, StyleSheet } from "react-native";
-import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
+import { useFocusEffect, useRouter } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useRouter, useFocusEffect } from "expo-router";
 import { useAuth } from "../../lib/AuthContext";
 import { useI18n } from "../../lib/i18n/I18nContext";
-import {
-  fetchUserEcoXpFromDb,
-  getCaptureStats,
-} from "../../lib/trashStats";
+import { fetchUserEcoXpFromDb, getCaptureStats } from "../../lib/trashStats";
+import { colors, fonts, radius, shadow, text } from "../theme";
+import { BinBuddy } from "../ui/BinBuddy";
+import { Hills } from "../ui/Hills";
+import { ProgressBar } from "../ui/ProgressBar";
+import { Wordmark } from "../ui/Wordmark";
 
 const XP_PER_LEVEL = 5000;
+const TIPS = ["home.tip1", "home.tip2", "home.tip3", "home.tip4", "home.tip5"] as const;
+const DAY_MS = 86_400_000;
 
 export function HomeScreen() {
   const router = useRouter();
   const { t } = useI18n();
   const { user, displayName, userKey } = useAuth();
-  const [ecoXp, setEcoXp] = useState(0);
-  const [streakDays, setStreakDays] = useState(0);
-  const [cleanupCount, setCleanupCount] = useState(0);
-
-  const goToProfile = () => router.push("/(tabs)/profile");
-  const level = Math.floor(ecoXp / XP_PER_LEVEL) + 1;
+  const [stats, setStats] = useState({ xp: 0, streak: 0, total: 0, today: 0 });
+  const [tip] = useState(() => TIPS[Math.floor(Date.now() / DAY_MS) % TIPS.length]);
 
   useFocusEffect(
     useCallback(() => {
       let cancelled = false;
-
-      const load = async () => {
+      (async () => {
         const dbXp = user ? await fetchUserEcoXpFromDb(user.id) : 0;
+        const captures = await getCaptureStats(userKey, dbXp);
         if (cancelled) return;
-        setEcoXp(dbXp);
-
-        const stats = await getCaptureStats(userKey, dbXp);
-        if (cancelled) return;
-        setStreakDays(stats.streak);
-        setCleanupCount(stats.total);
-      };
-
-      load();
+        setStats({
+          xp: captures.totalPoints,
+          streak: captures.streak,
+          total: captures.total,
+          today: captures.todayCount,
+        });
+      })();
       return () => {
         cancelled = true;
       };
     }, [userKey, user]),
   );
 
-  const userInitial = displayName.charAt(0).toUpperCase();
+  const level = Math.floor(stats.xp / XP_PER_LEVEL) + 1;
+  const xpIntoLevel = stats.xp % XP_PER_LEVEL;
+  const nextLevelText = t("home.toNextLevel", {
+    count: (XP_PER_LEVEL - xpIntoLevel).toLocaleString(),
+    level: level + 1,
+  });
 
   return (
     <SafeAreaView style={styles.safe} edges={["top"]}>
-      {/* Header */}
-      <View style={styles.header}>
-        <Text style={styles.headerTitle}>
-          bin<Text style={{ fontWeight: "700" }}>Go</Text>
-        </Text>
-        <TouchableOpacity
-          style={styles.headerRight}
-          onPress={goToProfile}
-          activeOpacity={0.75}
+      <ScrollView contentContainerStyle={styles.content}>
+        <View style={styles.header}>
+          <Wordmark size={32} />
+          <Pressable
+            style={styles.avatar}
+            onPress={() => router.push("/(tabs)/profile")}
+            accessibilityRole="button"
+            accessibilityLabel={t("home.openProfile")}
+          >
+            <Text style={styles.avatarText}>{displayName.charAt(0).toUpperCase()}</Text>
+          </Pressable>
+        </View>
+
+        <View style={styles.hero}>
+          <Hills height={96} sun />
+          <View style={styles.heroTop}>
+            <View style={styles.flex}>
+              <Text style={text.title} accessibilityRole="header">
+                {user ? t("home.greeting", { name: displayName }) : t("home.greetingGuest")}
+              </Text>
+              <Text style={styles.xp}>{stats.xp.toLocaleString()} EcoXP</Text>
+            </View>
+            <BinBuddy size={112} />
+          </View>
+          <View style={styles.levelCard}>
+            <Text style={text.strong}>{t("home.levelBadge", { level })}</Text>
+            <ProgressBar percent={(xpIntoLevel / XP_PER_LEVEL) * 100} color={colors.sun} track={colors.sunSoft} label={nextLevelText} />
+            <Text style={text.small}>{nextLevelText}</Text>
+          </View>
+        </View>
+
+        <Pressable
+          style={({ pressed }) => [styles.scan, pressed && styles.pressed]}
+          onPress={() => router.push("/(tabs)/report")}
           accessibilityRole="button"
-          accessibilityLabel={t("home.openProfile")}
         >
-          <View style={styles.xpBadge}>
-            <Text style={styles.xpText}>{ecoXp.toLocaleString()}</Text>
+          <View style={styles.scanIcon}>
+            <Ionicons name="camera" size={30} color={colors.ink} />
           </View>
-          <View style={styles.lvBadge}>
-            <Text style={styles.lvText}>{t("home.levelBadge", { level })}</Text>
+          <View style={styles.flex}>
+            <Text style={[text.heading, { color: colors.white }]}>{t("home.scanTitle")}</Text>
+            <Text style={[text.body, { color: "#DDEEDD" }]}>{t("home.scanText")}</Text>
           </View>
-          <View style={styles.avatar}>
-            <Text style={styles.avatarText}>{userInitial}</Text>
-          </View>
-        </TouchableOpacity>
-      </View>
+          <Ionicons name="chevron-forward" size={22} color={colors.white} />
+        </Pressable>
 
-      <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
-        <View style={styles.section}>
-          <Text style={styles.sectionLabel}>{t("home.sectionLabel")}</Text>
-          <Text style={styles.pageTitle}>{t("home.title")}</Text>
-          <Text style={styles.pageSubtitle}>{t("home.subtitle")}</Text>
+        <View style={styles.pair}>
+          <Pressable
+            style={({ pressed }) => [styles.tile, { backgroundColor: colors.skySoft }, pressed && styles.pressed]}
+            onPress={() => router.push("/(tabs)/map")}
+            accessibilityRole="button"
+          >
+            <Ionicons name="map" size={28} color={colors.skyInk} />
+            <Text style={text.heading}>{t("home.mapTitle")}</Text>
+            <Text style={[text.small, { color: colors.skyInk }]}>{t("home.mapText")}</Text>
+          </Pressable>
+          <Pressable
+            style={({ pressed }) => [styles.tile, { backgroundColor: colors.grapeSoft }, pressed && styles.pressed]}
+            onPress={() => router.push("/(tabs)/missions")}
+            accessibilityRole="button"
+          >
+            <Ionicons name="trophy" size={28} color={colors.grapeInk} />
+            <Text style={text.heading}>{t("home.missionsTitle")}</Text>
+            <Text style={[text.small, { color: colors.grapeInk }]}>{t("home.missionsText")}</Text>
+          </Pressable>
         </View>
 
-        {/* Stats Grid */}
-        <View style={styles.grid}>
-          <View style={[styles.card, styles.orangeCard]}>
-            <View style={styles.cardIconRow}>
-              <View style={[styles.iconBox, { backgroundColor: "#fb923c" }]}>
-                <Ionicons name="flame" size={20} color="#fff" />
-              </View>
-              <Text style={[styles.cardLabel, { color: "#ea580c" }]}>{t("home.streak")}</Text>
+        <View style={styles.stats}>
+          {([
+            ["flame", colors.coral, stats.streak, "home.streak"],
+            ["checkmark-circle", colors.leafBright, stats.total, "home.scans"],
+            ["today", colors.sky, stats.today, "home.today"],
+          ] as const).map(([icon, color, value, label]) => (
+            <View key={label} style={styles.stat} accessible accessibilityLabel={`${t(label)}: ${value}`}>
+              <Ionicons name={icon} size={22} color={color} />
+              <Text style={styles.statValue}>{value}</Text>
+              <Text style={styles.statLabel}>{t(label)}</Text>
             </View>
-            <Text style={styles.cardValue}>{t("home.streakDays", { count: streakDays })}</Text>
-            <Text style={styles.cardSub}>{t("home.keepItGoing")}</Text>
-          </View>
-
-          <View style={[styles.card, styles.blueCard]}>
-            <View style={styles.cardIconRow}>
-              <View style={[styles.iconBox, { backgroundColor: "#60a5fa" }]}>
-                <Ionicons name="checkmark-circle" size={20} color="#fff" />
-              </View>
-              <Text style={[styles.cardLabel, { color: "#2563eb" }]}>{t("home.cleanups")}</Text>
-            </View>
-            <Text style={styles.cardValue}>{cleanupCount}</Text>
-            <Text style={styles.cardSub}>{t("home.verifiedMissions")}</Text>
-          </View>
+          ))}
         </View>
 
-        {/* Suggested Actions */}
-        <View style={styles.actionCard}>
-          <View style={styles.actionHeader}>
-            <MaterialCommunityIcons name="target" size={20} color="#10b981" />
-            <Text style={styles.actionTitle}>{t("home.suggestedActions")}</Text>
+        <View style={styles.tip}>
+          <Ionicons name="bulb" size={26} color={colors.sunInk} />
+          <View style={styles.flex}>
+            <Text style={[text.strong, { color: colors.sunInk }]}>{t("home.tipTitle")}</Text>
+            <Text style={[text.body, { color: colors.ink }]}>{t(tip)}</Text>
           </View>
-
-          <TouchableOpacity style={styles.actionItem} activeOpacity={0.8} onPress={() => router.push("/(tabs)/report")}>
-            <View style={[styles.iconBox, { backgroundColor: "#10b981" }]}>
-              <Ionicons name="trash" size={20} color="#fff" />
-            </View>
-            <View style={styles.actionText}>
-              <Text style={styles.actionName}>{t("home.reportNearbyTrash")}</Text>
-              <Text style={styles.actionSub}>{t("home.fastestWayToXp")}</Text>
-            </View>
-          </TouchableOpacity>
-
-          <TouchableOpacity style={[styles.actionItem, styles.purpleItem]} activeOpacity={0.8} onPress={() => router.push("/(tabs)/missions")}>
-            <View style={[styles.iconBox, { backgroundColor: "#c084fc" }]}>
-              <Ionicons name="trophy" size={20} color="#fff" />
-            </View>
-            <View style={styles.actionText}>
-              <Text style={styles.actionName}>{t("home.completeAMission")}</Text>
-              <Text style={styles.actionSub}>{t("home.bonusPointsLeaderboard")}</Text>
-            </View>
-          </TouchableOpacity>
         </View>
       </ScrollView>
     </SafeAreaView>
@@ -138,46 +146,46 @@ export function HomeScreen() {
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: "#ecfdf5" },
-  header: {
-    flexDirection: "row",
-    justifyContent: "space-between",
+  flex: { flex: 1 },
+  pressed: { transform: [{ scale: 0.98 }] },
+  safe: { flex: 1, backgroundColor: colors.paper },
+  content: { padding: 20, paddingTop: 10, paddingBottom: 40, gap: 14, width: "100%", maxWidth: 640, alignSelf: "center" },
+  header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  avatar: {
+    width: 46,
+    height: 46,
+    borderRadius: 23,
     alignItems: "center",
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    backgroundColor: "rgba(255,255,255,0.9)",
-    borderBottomWidth: 1,
-    borderBottomColor: "#d1fae5",
+    justifyContent: "center",
+    backgroundColor: colors.sun,
   },
-  headerTitle: { fontSize: 22, color: "#059669", fontWeight: "300" },
-  headerRight: { flexDirection: "row", alignItems: "center", gap: 8 },
-  xpBadge: { backgroundColor: "#ecfdf5", paddingHorizontal: 10, paddingVertical: 4, borderRadius: 99 },
-  xpText: { color: "#059669", fontWeight: "700", fontSize: 13 },
-  lvBadge: { backgroundColor: "#10b981", paddingHorizontal: 10, paddingVertical: 4, borderRadius: 99 },
-  lvText: { color: "#fff", fontWeight: "700", fontSize: 13 },
-  avatar: { width: 32, height: 32, borderRadius: 16, backgroundColor: "#34d399", alignItems: "center", justifyContent: "center" },
-  avatarText: { color: "#fff", fontWeight: "700", fontSize: 14 },
-  scroll: { flex: 1 },
-  content: { padding: 20, paddingBottom: 40 },
-  section: { marginBottom: 20 },
-  sectionLabel: { color: "#059669", fontWeight: "600", fontSize: 12, marginBottom: 6 },
-  pageTitle: { fontSize: 28, fontWeight: "700", color: "#1e293b", marginBottom: 8 },
-  pageSubtitle: { color: "#475569", fontSize: 14, lineHeight: 20 },
-  grid: { flexDirection: "row", gap: 12, marginBottom: 16 },
-  card: { flex: 1, backgroundColor: "#fff", borderRadius: 16, padding: 16, shadowColor: "#000", shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.05, shadowRadius: 4, elevation: 2 },
-  orangeCard: { borderWidth: 1, borderColor: "#fed7aa" },
-  blueCard: { borderWidth: 1, borderColor: "#bfdbfe" },
-  cardIconRow: { flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 10 },
-  iconBox: { width: 34, height: 34, borderRadius: 8, alignItems: "center", justifyContent: "center" },
-  cardLabel: { fontSize: 11, fontWeight: "600" },
-  cardValue: { fontSize: 26, fontWeight: "700", color: "#1e293b", marginBottom: 2 },
-  cardSub: { fontSize: 12, color: "#64748b" },
-  actionCard: { backgroundColor: "#fff", borderWidth: 1, borderColor: "#d1fae5", borderRadius: 16, padding: 16 },
-  actionHeader: { flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 14 },
-  actionTitle: { fontSize: 16, fontWeight: "700", color: "#1e293b" },
-  actionItem: { flexDirection: "row", alignItems: "center", gap: 12, backgroundColor: "#ecfdf5", borderWidth: 1, borderColor: "#a7f3d0", borderRadius: 12, padding: 14, marginBottom: 10 },
-  purpleItem: { backgroundColor: "#faf5ff", borderColor: "#e9d5ff" },
-  actionText: { flex: 1 },
-  actionName: { fontWeight: "600", color: "#1e293b", fontSize: 14, marginBottom: 2 },
-  actionSub: { fontSize: 12, color: "#64748b" },
+  avatarText: { fontFamily: fonts.display, fontSize: 20, color: colors.ink },
+  hero: { padding: 16, gap: 12, borderRadius: radius.large, backgroundColor: colors.skySoft, overflow: "hidden" },
+  heroTop: { flexDirection: "row", alignItems: "center", gap: 8 },
+  xp: { fontFamily: fonts.bold, fontSize: 17, lineHeight: 24, color: colors.leaf },
+  levelCard: { gap: 6, padding: 14, borderRadius: radius.medium, backgroundColor: colors.card },
+  scan: {
+    ...shadow,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 14,
+    padding: 18,
+    borderRadius: radius.large,
+    backgroundColor: colors.forest,
+  },
+  scanIcon: {
+    width: 58,
+    height: 58,
+    borderRadius: 29,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: colors.sun,
+  },
+  pair: { flexDirection: "row", gap: 14 },
+  tile: { flex: 1, gap: 4, padding: 16, borderRadius: radius.medium },
+  stats: { ...shadow, flexDirection: "row", paddingVertical: 14, borderRadius: radius.medium, backgroundColor: colors.card },
+  stat: { flex: 1, alignItems: "center", gap: 2, paddingHorizontal: 6 },
+  statValue: { fontFamily: fonts.display, fontSize: 24, lineHeight: 30, color: colors.ink },
+  statLabel: { ...text.small, textAlign: "center" },
+  tip: { flexDirection: "row", gap: 12, padding: 16, borderRadius: radius.medium, backgroundColor: colors.sunSoft },
 });

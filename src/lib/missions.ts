@@ -114,7 +114,7 @@ const WEEKLY_MISSION_POOL: Mission[] = [
   {
     id: "weekly-2",
     title: "Cover all waste types",
-    description: "Report trash from all 6 waste categories this week.",
+    description: "Report trash from 6 different waste categories this week.",
     reward: "+1,500 EcoXP",
     rewardXP: 1500,
     progressScope: "week",

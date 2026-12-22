@@ -7,6 +7,9 @@ export type TrashCategory =
   | "metal"
   | "paper"
   | "plastic"
+  | "organic"
+  | "textile"
+  | "ewaste"
   | "trash";
 
 export type CaptureRecord = {
@@ -35,65 +38,36 @@ const NPC_PLAYERS: LeaderboardEntry[] = [
   { rank: 0, name: "Kenan", score: 250000 },
 ];
 
-const DATASET_COUNTS: Record<TrashCategory, number> = {
-  cardboard: 403,
-  glass: 501,
-  metal: 410,
-  paper: 594,
-  plastic: 482,
-  trash: 137,
-};
-
-export const CATEGORY_LABELS: Record<TrashCategory, string> = {
-  cardboard: "Cardboard",
-  glass: "Glass",
-  metal: "Metal",
-  paper: "Paper",
-  plastic: "Plastic",
-  trash: "General Trash",
-};
+/** In the order they are offered to the user. */
+export const CATEGORIES: readonly TrashCategory[] = [
+  "plastic",
+  "paper",
+  "cardboard",
+  "glass",
+  "metal",
+  "organic",
+  "textile",
+  "ewaste",
+  "trash",
+];
 
 export const CATEGORY_COLORS: Record<
   TrashCategory,
   { text: string; bg: string; border: string }
 > = {
-  cardboard: { text: "#b45309", bg: "#fffbeb", border: "#fde68a" },
-  glass: { text: "#0284c7", bg: "#f0f9ff", border: "#bae6fd" },
-  metal: { text: "#475569", bg: "#f8fafc", border: "#cbd5e1" },
-  paper: { text: "#0f766e", bg: "#f0fdfa", border: "#99f6e4" },
-  plastic: { text: "#059669", bg: "#ecfdf5", border: "#a7f3d0" },
-  trash: { text: "#b91c1c", bg: "#fef2f2", border: "#fecaca" },
+  plastic: { text: "#1D627A", bg: "#DCF0F6", border: "#7CC4DC" },
+  paper: { text: "#54532E", bg: "#F6F0D4", border: "#D8CC8C" },
+  cardboard: { text: "#7A4A1E", bg: "#F6E4CC", border: "#D9A66B" },
+  glass: { text: "#1D6636", bg: "#DFF0DC", border: "#57B26A" },
+  metal: { text: "#47525E", bg: "#E8ECEF", border: "#A9B5C0" },
+  organic: { text: "#4C6410", bg: "#EAF3CF", border: "#A6D86B" },
+  textile: { text: "#8C2F5B", bg: "#FADFEA", border: "#E58BB2" },
+  ewaste: { text: "#5B3E99", bg: "#EBE3F8", border: "#8E6FCB" },
+  trash: { text: "#A53A1D", bg: "#FCE1D8", border: "#EE6C4D" },
 };
 
-const CATEGORIES = Object.keys(DATASET_COUNTS) as TrashCategory[];
-
 function toConfidence(value: number): number {
-  return Number(Math.max(0.61, Math.min(0.99, value)).toFixed(2));
-}
-
-function pickWeightedCategory(): TrashCategory {
-  const total = CATEGORIES.reduce(
-    (sum, category) => sum + DATASET_COUNTS[category],
-    0,
-  );
-  let threshold = Math.random() * total;
-
-  for (const category of CATEGORIES) {
-    threshold -= DATASET_COUNTS[category];
-    if (threshold <= 0) return category;
-  }
-
-  return "plastic";
-}
-
-function inferCategoryFromUri(uri: string): TrashCategory | null {
-  const value = uri.toLowerCase();
-  for (const category of CATEGORIES) {
-    if (value.includes(category)) {
-      return category;
-    }
-  }
-  return null;
+  return Number(Math.max(0, Math.min(1, value)).toFixed(2));
 }
 
 function normalizeKeyPart(value: string): string {
@@ -390,34 +364,6 @@ export async function fetchUserEcoXpFromDb(userId: string): Promise<number> {
   } catch {
     return 0;
   }
-}
-
-export type ClassificationSource = "model" | "heuristic-server" | "heuristic-local";
-
-/**
- * Local, offline guess used only when the classifier server can't be
- * reached at all. This is NOT real classification — it's a weighted random
- * pick (dressed up with a plausible-looking confidence number) so the app
- * still produces a category when fully offline. Callers must surface
- * `source: "heuristic-local"` to the user rather than presenting this as AI.
- */
-export async function classifyTrashPhoto(
-  uri: string,
-): Promise<{ category: TrashCategory; confidence: number; source: ClassificationSource }> {
-  const inferred = inferCategoryFromUri(uri);
-  if (inferred) {
-    return {
-      category: inferred,
-      confidence: toConfidence(0.86 + Math.random() * 0.1),
-      source: "heuristic-local",
-    };
-  }
-
-  return {
-    category: pickWeightedCategory(),
-    confidence: toConfidence(0.65 + Math.random() * 0.25),
-    source: "heuristic-local",
-  };
 }
 
 /**
@@ -724,7 +670,6 @@ export async function getCaptureStats(
 
     return {
       category,
-      label: CATEGORY_LABELS[category],
       count,
       percent,
       colors: CATEGORY_COLORS[category],
@@ -743,6 +688,5 @@ export async function getCaptureStats(
     weeklyRate: Number((recent.length / 7).toFixed(1)),
     breakdown,
     recentPhotos: records.slice(0, 3),
-    datasetCounts: DATASET_COUNTS,
   };
 }

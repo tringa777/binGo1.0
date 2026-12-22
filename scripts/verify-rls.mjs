@@ -210,6 +210,28 @@ async function testCaptureRecordsAnonInsertDenied() {
   report("anon INSERT on capture_records is rejected", !inserted, inserted ? `HTTP ${res.status} — insert succeeded!` : undefined);
 }
 
+async function testBinDepositsAnonInsertDenied() {
+  console.log("\n[12] anon cannot insert bin_deposits");
+  const res = await fetch(`${URL}/rest/v1/bin_deposits`, {
+    method: "POST",
+    headers: { ...headers, "Content-Type": "application/json", Prefer: "return=representation" },
+    body: JSON.stringify({ bin_id: "bin-demo-1", items: 1 }),
+  });
+  const inserted = res.ok;
+  if (inserted) {
+    // Clean up if the insert unexpectedly succeeded (would only happen if RLS regressed).
+    const body = await res.json().catch(() => null);
+    const id = Array.isArray(body) ? body[0]?.id : undefined;
+    if (id) {
+      await fetch(`${URL}/rest/v1/bin_deposits?id=eq.${id}`, {
+        method: "DELETE",
+        headers: { apikey: env.SUPABASE_SECRET_KEY ?? ANON_KEY, Authorization: `Bearer ${env.SUPABASE_SECRET_KEY ?? ANON_KEY}` },
+      }).catch(() => {});
+    }
+  }
+  report("anon INSERT on bin_deposits is rejected", !inserted, inserted ? `HTTP ${res.status} — insert succeeded!` : undefined);
+}
+
 console.log(`Running RLS regression checks against ${URL}\n(anon-key coverage only — see script header for scope)`);
 
 await testDisplayExpNoEmail();
@@ -223,6 +245,7 @@ await testBinReportsAnonInsertDenied();
 await testBinReportsPubliclyReadable();
 await testCaptureRecordsAnonReadDenied();
 await testCaptureRecordsAnonInsertDenied();
+await testBinDepositsAnonInsertDenied();
 
 console.log(`\n${failures === 0 ? "All checks passed." : `${failures} check(s) FAILED.`}`);
 process.exit(failures === 0 ? 0 : 1);

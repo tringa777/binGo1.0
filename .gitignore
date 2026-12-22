@@ -33,6 +33,7 @@ Thumbs.db
 # large datasets and model files
 server/taco-dataset/
 server/dataset-trashnet/
+server/dataset-openimages/
 server/models/*
 !server/models/class_names.json
 !server/models/training_config.json

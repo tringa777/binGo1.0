@@ -4,17 +4,17 @@
  * Usage: npm run supabase:setup
  */
 import { spawnSync } from "node:child_process";
+import { readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const setupDir = path.join(root, "supabase", "migrations");
 
-const files = [
-  "0001_schema.sql",
-  "0002_security_policies.sql",
-  "0003_seed_demo_data.sql",
-];
+// All of them, every time: later files tighten the policies of earlier ones.
+const files = readdirSync(setupDir)
+  .filter((file) => file.endsWith(".sql"))
+  .sort();
 
 function run(file) {
   const full = path.join(setupDir, file);

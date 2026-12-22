@@ -8,7 +8,7 @@
 
 ALTER TABLE public.bin_reports DROP CONSTRAINT IF EXISTS bin_reports_status_check;
 ALTER TABLE public.bin_reports ADD CONSTRAINT bin_reports_status_check
-  CHECK (status IN ('full', 'damaged', 'clean'));
+  CHECK (status IN ('full', 'damaged', 'clean')) NOT VALID; -- 0010 adds 'half', so re-running this must not reject those rows
 
 CREATE OR REPLACE FUNCTION public.apply_bin_report_to_bin()
 RETURNS TRIGGER

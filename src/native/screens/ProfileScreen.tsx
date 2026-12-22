@@ -21,13 +21,17 @@ import {
 } from "../../lib/supabase";
 import { useAuth } from "../../lib/AuthContext";
 import { fetchUserEcoXpFromDb, getCaptureStats } from "../../lib/trashStats";
+import { colors, fonts, shadow } from "../theme";
+import { BinBuddy } from "../ui/BinBuddy";
+import { LanguageToggle } from "../ui/LanguageToggle";
+import { ProgressBar } from "../ui/ProgressBar";
 import { useI18n } from "../../lib/i18n/I18nContext";
 
 const XP_PER_LEVEL = 5000;
 
 export function ProfileScreen() {
   const router = useRouter();
-  const { t, language, setLanguage } = useI18n();
+  const { t } = useI18n();
   const { user, isAuthenticated, isGuest, displayName, userKey, continueAsGuest, signOut } = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -372,7 +376,8 @@ export function ProfileScreen() {
                 <TextInput
                   style={styles.input}
                   placeholder={t("profile.newPasswordPlaceholder")}
-                  placeholderTextColor="#94a3b8"
+                  accessibilityLabel={t("profile.newPasswordPlaceholder")}
+                  placeholderTextColor={colors.placeholder}
                   secureTextEntry
                   value={newPassword}
                   onChangeText={setNewPassword}
@@ -382,7 +387,8 @@ export function ProfileScreen() {
                 <TextInput
                   style={styles.input}
                   placeholder={t("profile.confirmPasswordPlaceholder")}
-                  placeholderTextColor="#94a3b8"
+                  accessibilityLabel={t("profile.confirmPasswordPlaceholder")}
+                  placeholderTextColor={colors.placeholder}
                   secureTextEntry
                   value={confirmNewPassword}
                   onChangeText={setConfirmNewPassword}
@@ -399,7 +405,7 @@ export function ProfileScreen() {
                   disabled={settingNewPassword}
                 >
                   {settingNewPassword ? (
-                    <ActivityIndicator color="#fff" />
+                    <ActivityIndicator color={colors.white} />
                   ) : (
                     <Text style={styles.loginBtnText}>{t("profile.setNewPasswordBtn")}</Text>
                   )}
@@ -428,7 +434,8 @@ export function ProfileScreen() {
                 <TextInput
                   style={styles.input}
                   placeholder={t("profile.emailPlaceholder")}
-                  placeholderTextColor="#94a3b8"
+                  accessibilityLabel={t("profile.emailPlaceholder")}
+                  placeholderTextColor={colors.placeholder}
                   keyboardType="email-address"
                   autoCapitalize="none"
                   value={email}
@@ -446,7 +453,7 @@ export function ProfileScreen() {
                   disabled={sendingResetEmail}
                 >
                   {sendingResetEmail ? (
-                    <ActivityIndicator color="#fff" />
+                    <ActivityIndicator color={colors.white} />
                   ) : (
                     <Text style={styles.loginBtnText}>{t("profile.sendResetLink")}</Text>
                   )}
@@ -461,7 +468,8 @@ export function ProfileScreen() {
                 <TextInput
                   style={styles.input}
                   placeholder={t("profile.pasteLinkPlaceholder")}
-                  placeholderTextColor="#94a3b8"
+                  accessibilityLabel={t("profile.pasteLinkPlaceholder")}
+                  placeholderTextColor={colors.placeholder}
                   autoCapitalize="none"
                   autoCorrect={false}
                   value={pastedResetCode}
@@ -479,7 +487,7 @@ export function ProfileScreen() {
                   disabled={redeemingPastedCode}
                 >
                   {redeemingPastedCode ? (
-                    <ActivityIndicator color="#fff" />
+                    <ActivityIndicator color={colors.white} />
                   ) : (
                     <Text style={styles.loginBtnText}>{t("profile.continueBtn")}</Text>
                   )}
@@ -499,6 +507,9 @@ export function ProfileScreen() {
               </>
             ) : (
               <>
+                <View style={styles.buddy}>
+                  <BinBuddy size={96} />
+                </View>
                 <Text style={styles.loginTitle}>{t("profile.login")}</Text>
                 <Text style={styles.loginNote}>
                   {t("profile.loginNote")}
@@ -508,7 +519,8 @@ export function ProfileScreen() {
                 <TextInput
                   style={styles.input}
                   placeholder={t("profile.emailPlaceholder")}
-                  placeholderTextColor="#94a3b8"
+                  accessibilityLabel={t("profile.emailPlaceholder")}
+                  placeholderTextColor={colors.placeholder}
                   keyboardType="email-address"
                   autoCapitalize="none"
                   value={email}
@@ -519,7 +531,8 @@ export function ProfileScreen() {
                 <TextInput
                   style={styles.input}
                   placeholder={t("profile.passwordPlaceholder")}
-                  placeholderTextColor="#94a3b8"
+                  accessibilityLabel={t("profile.passwordPlaceholder")}
+                  placeholderTextColor={colors.placeholder}
                   secureTextEntry
                   value={password}
                   onChangeText={setPassword}
@@ -563,7 +576,7 @@ export function ProfileScreen() {
                   disabled={loading}
                 >
                   {loading ? (
-                    <ActivityIndicator color="#fff" />
+                    <ActivityIndicator color={colors.white} />
                   ) : (
                     <Text style={styles.loginBtnText}>{t("profile.login")}</Text>
                   )}
@@ -614,9 +627,12 @@ export function ProfileScreen() {
             <Text style={styles.xpSub}>
               {t("profile.levelXpRemaining", { level, count: xpRemaining.toLocaleString() })}
             </Text>
-            <View style={styles.progressBar}>
-              <View style={[styles.progressFill, { width: levelProgress as any }]} />
-            </View>
+            <ProgressBar
+              percent={(xpIntoLevel / XP_PER_LEVEL) * 100}
+              color={colors.sun}
+              track={colors.card}
+              label={t("profile.levelProgress", { percent: levelProgress, level: level + 1 })}
+            />
             <Text style={styles.progressLabel}>
               {t("profile.levelProgress", { percent: levelProgress, level: level + 1 })}
             </Text>
@@ -626,43 +642,43 @@ export function ProfileScreen() {
         {/* Stats */}
         <View style={styles.card}>
           <View style={styles.cardHeaderRow}>
-            <Ionicons name="flash" size={20} color="#fbbf24" />
+            <Ionicons name="flash" size={20} color={colors.sun} />
             <Text style={styles.cardTitle}>{t("profile.stats")}</Text>
           </View>
           <View style={styles.statsGrid}>
             {[
               {
                 icon: "camera-outline",
-                color: "#059669",
-                bg: "#ecfdf5",
-                border: "#a7f3d0",
+                color: colors.leaf,
+                bg: colors.leafSoft,
+                border: colors.line,
                 label: t("profile.photos"),
                 value: String(stats?.total ?? 0),
                 sub: t("profile.photosClassified"),
               },
               {
                 icon: "analytics-outline",
-                color: "#0f766e",
-                bg: "#f0fdfa",
-                border: "#99f6e4",
+                color: colors.leaf,
+                bg: colors.skySoft,
+                border: colors.sky,
                 label: t("profile.rate"),
                 value: String(stats?.weeklyRate ?? 0),
                 sub: t("profile.dailyAvg"),
               },
               {
                 icon: "leaf-outline",
-                color: "#047857",
-                bg: "#dcfce7",
-                border: "#86efac",
+                color: colors.leaf,
+                bg: colors.leafSoft,
+                border: colors.leafBright,
                 label: t("profile.ecoXp"),
                 value: String(totalEcoXp),
                 sub: t("profile.totalEcoXp"),
               },
               {
                 icon: "flame-outline",
-                color: "#065f46",
-                bg: "#ecfdf5",
-                border: "#6ee7b7",
+                color: colors.forest,
+                bg: colors.leafSoft,
+                border: colors.coral,
                 label: t("profile.streak"),
                 value: String(stats?.streak ?? 0),
                 sub: t("profile.activeDays"),
@@ -690,7 +706,7 @@ export function ProfileScreen() {
 
         <View style={styles.card}>
           <View style={styles.cardHeaderRow}>
-            <Ionicons name="layers-outline" size={20} color="#059669" />
+            <Ionicons name="layers-outline" size={20} color={colors.leaf} />
             <Text style={styles.cardTitle}>{t("profile.wasteBreakdown")}</Text>
           </View>
 
@@ -721,7 +737,7 @@ export function ProfileScreen() {
 
         <View style={styles.card}>
           <View style={styles.cardHeaderRow}>
-            <Ionicons name="images-outline" size={20} color="#059669" />
+            <Ionicons name="images-outline" size={20} color={colors.leaf} />
             <Text style={styles.cardTitle}>{t("profile.recentCaptures")}</Text>
           </View>
 
@@ -766,30 +782,10 @@ export function ProfileScreen() {
 
         <View style={styles.card}>
           <View style={styles.cardHeaderRow}>
-            <Ionicons name="language-outline" size={20} color="#059669" />
+            <Ionicons name="language-outline" size={20} color={colors.leaf} />
             <Text style={styles.cardTitle}>{t("profile.language")}</Text>
           </View>
-          <View style={styles.languageRow}>
-            <TouchableOpacity
-              style={[styles.languageOption, language === "en" && styles.languageOptionActive]}
-              onPress={() => setLanguage("en")}
-              activeOpacity={0.85}
-            >
-              <Text style={[styles.languageText, language === "en" && styles.languageTextActive]}>
-                {t("profile.languageEnglish")}
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={[styles.languageOption, language === "sq" && styles.languageOptionActive]}
-              onPress={() => setLanguage("sq")}
-              activeOpacity={0.85}
-            >
-              <Text style={[styles.languageText, language === "sq" && styles.languageTextActive]}>
-                {t("profile.languageAlbanian")}
-              </Text>
-            </TouchableOpacity>
-          </View>
+          <LanguageToggle />
         </View>
 
         <TouchableOpacity style={styles.logoutBtn} onPress={handleLogout}>
@@ -803,63 +799,65 @@ export function ProfileScreen() {
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: "#ecfdf5" },
-  loginContent: { flex: 1, padding: 24, justifyContent: "center" },
+  safe: { flex: 1, backgroundColor: colors.paper },
+  buddy: { alignItems: "center" },
+  loginContent: { flexGrow: 1, padding: 24, justifyContent: "center" },
   loginCard: {
-    backgroundColor: "#fff",
+    backgroundColor: colors.card,
     borderWidth: 1,
-    borderColor: "#d1fae5",
-    borderRadius: 16,
+    borderColor: colors.line,
+    borderRadius: 20,
     padding: 24,
   },
   loginTitle: {
     fontSize: 22,
-    fontWeight: "700",
-    color: "#1e293b",
+    fontFamily: fonts.display,
+    color: colors.ink,
     marginBottom: 6,
   },
-  loginNote: { fontSize: 12, color: "#94a3b8", marginBottom: 20 },
-  divider: { height: 1, backgroundColor: "#e2e8f0", marginVertical: 18 },
-  label: { fontSize: 11, fontWeight: "600", color: "#475569", marginBottom: 6 },
+  loginNote: { fontFamily: fonts.body, fontSize: 13, color: colors.muted, marginBottom: 20 },
+  divider: { height: 1, backgroundColor: colors.line, marginVertical: 18 },
+  label: { fontSize: 13, fontFamily: fonts.bold, color: colors.muted, marginBottom: 6 },
   input: {
-    backgroundColor: "#ecfdf5",
+    backgroundColor: colors.leafSoft,
     borderWidth: 1,
-    borderColor: "#a7f3d0",
+    borderColor: colors.line,
     borderRadius: 12,
     paddingHorizontal: 14,
     paddingVertical: 12,
-    fontSize: 14,
-    color: "#1e293b",
+    fontFamily: fonts.body, fontSize: 15,
+    color: colors.ink,
     marginBottom: 14,
   },
   loginBtn: {
-    backgroundColor: "#10b981",
+    backgroundColor: colors.leaf,
     paddingVertical: 14,
     borderRadius: 12,
     alignItems: "center",
     marginBottom: 10,
   },
   loginBtnDisabled: { opacity: 0.7 },
-  loginBtnText: { color: "#fff", fontWeight: "700", fontSize: 15 },
-  authError: { color: "#dc2626", fontSize: 12, marginBottom: 10 },
+  loginBtnText: { color: colors.white, fontFamily: fonts.bold, fontSize: 15 },
+  authError: { color: colors.danger, fontFamily: fonts.body, fontSize: 13, marginBottom: 10 },
   forgotPasswordBtn: { alignSelf: "flex-end", marginBottom: 14, marginTop: -6 },
-  forgotPasswordText: { color: "#059669", fontSize: 13, fontWeight: "600" },
+  forgotPasswordText: { color: colors.leaf, fontSize: 14, fontFamily: fonts.bold },
   resendBtn: { alignSelf: "flex-start", marginBottom: 10 },
-  resendBtnText: { color: "#059669", fontSize: 13, fontWeight: "600", textDecorationLine: "underline" },
-  resendStatus: { color: "#475569", fontSize: 12, marginBottom: 10 },
+  resendBtnText: { color: colors.leaf, fontSize: 14, fontFamily: fonts.bold, textDecorationLine: "underline" },
+  resendStatus: { color: colors.muted, fontFamily: fonts.body, fontSize: 13, marginBottom: 10 },
   skipBtn: {
-    backgroundColor: "#ecfdf5",
+    backgroundColor: colors.leafSoft,
     paddingVertical: 12,
     borderRadius: 12,
     alignItems: "center",
   },
-  skipBtnText: { color: "#059669", fontSize: 14 },
+  skipBtnText: { color: colors.leaf, fontFamily: fonts.body, fontSize: 15 },
   content: { padding: 20, paddingBottom: 40 },
   card: {
-    backgroundColor: "#fff",
+    ...shadow,
+    backgroundColor: colors.card,
     borderWidth: 1,
-    borderColor: "#d1fae5",
-    borderRadius: 16,
+    borderColor: colors.line,
+    borderRadius: 20,
     padding: 16,
     marginBottom: 14,
   },
@@ -873,49 +871,42 @@ const styles = StyleSheet.create({
     width: 60,
     height: 60,
     borderRadius: 30,
-    backgroundColor: "#34d399",
+    backgroundColor: colors.sun,
     alignItems: "center",
     justifyContent: "center",
   },
-  avatarText: { color: "#fff", fontWeight: "700", fontSize: 24 },
-  usernameLabel: { fontSize: 10, color: "#94a3b8", marginBottom: 2 },
-  username: { fontSize: 18, fontWeight: "600", color: "#1e293b" },
-  userEmail: { fontSize: 12, color: "#94a3b8", marginTop: 2 },
+  avatarText: { color: colors.white, fontFamily: fonts.display, fontSize: 24 },
+  usernameLabel: { fontFamily: fonts.body, fontSize: 13, color: colors.muted, marginBottom: 2 },
+  username: { fontSize: 18, fontFamily: fonts.display, color: colors.ink },
+  userEmail: { fontFamily: fonts.body, fontSize: 13, color: colors.muted, marginTop: 2 },
   xpBox: {
-    backgroundColor: "#ecfdf5",
+    backgroundColor: colors.leafSoft,
     borderWidth: 1,
-    borderColor: "#a7f3d0",
+    borderColor: colors.line,
     borderRadius: 12,
     padding: 16,
   },
   xpLabel: {
     fontSize: 15,
-    fontWeight: "700",
-    color: "#1e293b",
+    fontFamily: fonts.bold,
+    color: colors.ink,
     marginBottom: 4,
   },
   xpValue: {
     fontSize: 36,
-    fontWeight: "700",
-    color: "#059669",
+    fontFamily: fonts.display,
+    color: colors.leaf,
     marginBottom: 4,
   },
-  xpSub: { fontSize: 12, color: "#475569", marginBottom: 10 },
-  progressBar: {
-    height: 10,
-    backgroundColor: "#d1fae5",
-    borderRadius: 5,
-    overflow: "hidden",
-  },
-  progressFill: { height: "100%", backgroundColor: "#10b981", borderRadius: 5 },
-  progressLabel: { fontSize: 11, color: "#94a3b8", marginTop: 6 },
+  xpSub: { fontFamily: fonts.body, fontSize: 13, color: colors.muted, marginBottom: 10 },
+  progressLabel: { fontFamily: fonts.body, fontSize: 13, color: colors.muted, marginTop: 6 },
   cardHeaderRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
     marginBottom: 14,
   },
-  cardTitle: { fontSize: 16, fontWeight: "700", color: "#1e293b" },
+  cardTitle: { fontSize: 16, fontFamily: fonts.display, color: colors.ink },
   statsGrid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
   statCard: { width: "47%", borderWidth: 1, borderRadius: 12, padding: 12 },
   statTop: {
@@ -924,14 +915,14 @@ const styles = StyleSheet.create({
     gap: 6,
     marginBottom: 6,
   },
-  statLabel: { fontSize: 10, fontWeight: "600" },
+  statLabel: { fontSize: 13, fontFamily: fonts.bold },
   statValue: {
     fontSize: 22,
-    fontWeight: "700",
-    color: "#1e293b",
+    fontFamily: fonts.display,
+    color: colors.ink,
     marginBottom: 2,
   },
-  statSub: { fontSize: 11, color: "#94a3b8" },
+  statSub: { fontFamily: fonts.body, fontSize: 13, color: colors.muted },
   rankRow: {
     borderWidth: 1,
     borderRadius: 12,
@@ -947,55 +938,36 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     textAlign: "center",
     lineHeight: 28,
-    backgroundColor: "#ffffff",
-    color: "#065f46",
-    fontWeight: "700",
+    backgroundColor: colors.card,
+    color: colors.forest,
+    fontFamily: fonts.bold,
   },
-  rankLabel: { fontSize: 14, fontWeight: "700" },
-  rankSub: { color: "#64748b", fontSize: 12, marginTop: 2 },
-  rankCount: { fontSize: 22, fontWeight: "700", color: "#0f172a" },
+  rankLabel: { fontSize: 15, fontFamily: fonts.bold },
+  rankSub: { color: colors.muted, fontFamily: fonts.body, fontSize: 13, marginTop: 2 },
+  rankCount: { fontSize: 22, fontFamily: fonts.display, color: colors.ink },
   photosRow: { gap: 10, paddingBottom: 2 },
   photoCard: {
     width: 104,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: "#a7f3d0",
-    backgroundColor: "#f0fdf4",
+    borderColor: colors.line,
+    backgroundColor: colors.leafSoft,
     overflow: "hidden",
   },
-  photoThumb: { width: "100%", height: 86, backgroundColor: "#dcfce7" },
+  photoThumb: { width: "100%", height: 86, backgroundColor: colors.leafSoft },
   photoLabel: {
     paddingVertical: 6,
     textAlign: "center",
-    fontWeight: "600",
-    color: "#065f46",
-    fontSize: 11,
+    fontFamily: fonts.bold,
+    color: colors.forest,
+    fontSize: 13,
   },
-  emptyHint: { color: "#64748b", fontSize: 12 },
-  languageRow: { flexDirection: "row", gap: 10 },
-  languageOption: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-    backgroundColor: "#ecfdf5",
-    borderWidth: 1,
-    borderColor: "#a7f3d0",
-    borderRadius: 12,
-    paddingVertical: 12,
-  },
-  languageOptionActive: {
-    backgroundColor: "#10b981",
-    borderColor: "#10b981",
-  },
-  languageText: { color: "#059669", fontWeight: "600", fontSize: 14 },
-  languageTextActive: { color: "#fff" },
+  emptyHint: { color: colors.muted, fontFamily: fonts.body, fontSize: 13 },
   logoutBtn: {
-    backgroundColor: "#fee2e2",
+    backgroundColor: colors.dangerSoft,
     borderRadius: 12,
     paddingVertical: 14,
     alignItems: "center",
   },
-  logoutText: { color: "#dc2626", fontWeight: "600", fontSize: 15 },
+  logoutText: { color: colors.danger, fontFamily: fonts.bold, fontSize: 15 },
 });

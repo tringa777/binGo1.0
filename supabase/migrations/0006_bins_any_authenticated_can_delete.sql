@@ -13,12 +13,14 @@
 -- can delete a row.
 
 DROP POLICY IF EXISTS "Owners can delete their own bins" ON public.bins;
+DROP POLICY IF EXISTS "Any authenticated user can delete bins" ON public.bins;
 CREATE POLICY "Any authenticated user can delete bins" ON public.bins
   FOR DELETE
   TO authenticated
   USING (TRUE);
 
 DROP POLICY IF EXISTS "Owners can update their own bins" ON public.bins;
+DROP POLICY IF EXISTS "Any authenticated user can update bins" ON public.bins;
 CREATE POLICY "Any authenticated user can update bins" ON public.bins
   FOR UPDATE
   TO authenticated

@@ -84,8 +84,46 @@ export type Database = {
           },
         ]
       }
+      bin_deposits: {
+        Row: {
+          bin_id: string
+          created_at: string
+          id: string
+          items: number
+          user_id: string | null
+        }
+        Insert: {
+          bin_id: string
+          created_at?: string
+          id?: string
+          items: number
+          user_id?: string | null
+        }
+        Update: {
+          bin_id?: string
+          created_at?: string
+          id?: string
+          items?: number
+          user_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "bin_deposits_bin_id_fkey"
+            columns: ["bin_id"]
+            isOneToOne: false
+            referencedRelation: "bins"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       bins: {
         Row: {
+          capacity_liters: number | null
+          fill_percent: number | null
+          fill_updated_at: string | null
+          is_official: boolean
+          kind: string | null
+          name: string | null
           created_at: string | null
           created_by: string | null
           current_status: string | null
@@ -98,6 +136,12 @@ export type Database = {
           updated_at: string | null
         }
         Insert: {
+          capacity_liters?: number | null
+          fill_percent?: number | null
+          fill_updated_at?: string | null
+          is_official?: boolean
+          kind?: string | null
+          name?: string | null
           created_at?: string | null
           created_by?: string | null
           current_status?: string | null
@@ -110,6 +154,12 @@ export type Database = {
           updated_at?: string | null
         }
         Update: {
+          capacity_liters?: number | null
+          fill_percent?: number | null
+          fill_updated_at?: string | null
+          is_official?: boolean
+          kind?: string | null
+          name?: string | null
           created_at?: string | null
           created_by?: string | null
           current_status?: string | null

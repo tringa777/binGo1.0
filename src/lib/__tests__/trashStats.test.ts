@@ -44,18 +44,6 @@ beforeEach(() => {
   mocks.from.mockReset();
 });
 
-describe("classifyTrashPhoto (offline fallback guess)", () => {
-  it("always returns a valid category, a confidence in [0,1], and marks itself as a local heuristic", async () => {
-    const { classifyTrashPhoto } = await import("../trashStats");
-    const result = await classifyTrashPhoto("file:///data/user/0/app/cache/photo123.jpg");
-
-    expect(["cardboard", "glass", "metal", "paper", "plastic", "trash"]).toContain(result.category);
-    expect(result.confidence).toBeGreaterThanOrEqual(0);
-    expect(result.confidence).toBeLessThanOrEqual(1);
-    expect(result.source).toBe("heuristic-local");
-  });
-});
-
 describe("awardMissionXp", () => {
   it("sends the reward amount to the atomic RPC with the user's display name", async () => {
     mocks.getSession.mockResolvedValue(SESSION_USER);

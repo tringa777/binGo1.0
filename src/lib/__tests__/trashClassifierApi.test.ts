@@ -28,7 +28,7 @@ beforeEach(() => {
 });
 
 describe("classifyTrashPhotoWithModel", () => {
-  it("uses the server's prediction and reports source 'model' when mode is 'model'", async () => {
+  it("is confident about a strong prediction from the trained model", async () => {
     process.env.EXPO_PUBLIC_CLASSIFIER_API_URL = "http://classifier.example";
     vi.stubGlobal(
       "fetch",
@@ -42,26 +42,26 @@ describe("classifyTrashPhotoWithModel", () => {
 
     expect(result.category).toBe("plastic");
     expect(result.confidence).toBe(0.93);
-    expect(result.source).toBe("model");
+    expect(result.isConfident).toBe(true);
   });
 
-  it("reports source 'heuristic-server' when the server itself is only in fallback mode", async () => {
+  it("is never confident when the server is only in fallback mode", async () => {
     process.env.EXPO_PUBLIC_CLASSIFIER_API_URL = "http://classifier.example";
     vi.stubGlobal(
       "fetch",
       vi.fn().mockResolvedValue({
         ok: true,
-        json: async () => ({ category: "metal", confidence: 0.5, mode: "fallback" }),
+        json: async () => ({ category: "metal", confidence: 0.95, mode: "fallback" }),
       }),
     );
 
     const result = await classifyTrashPhotoWithModel("file://photo.jpg");
 
     expect(result.category).toBe("metal");
-    expect(result.source).toBe("heuristic-server");
+    expect(result.isConfident).toBe(false);
   });
 
-  it("falls back to a local heuristic guess when the classifier is completely unreachable (network failure)", async () => {
+  it("has no category when the classifier is completely unreachable (network failure)", async () => {
     process.env.EXPO_PUBLIC_CLASSIFIER_API_URL = "http://classifier.example";
     vi.stubGlobal(
       "fetch",
@@ -70,12 +70,11 @@ describe("classifyTrashPhotoWithModel", () => {
 
     const result = await classifyTrashPhotoWithModel("file://photo.jpg");
 
-    // Never silently presented as real AI output when nothing could be reached.
-    expect(result.source).toBe("heuristic-local");
-    expect(["cardboard", "glass", "metal", "paper", "plastic", "trash"]).toContain(result.category);
+    // The user picks; the app must not invent a category.
+    expect(result.category).toBeNull();
   });
 
-  it("falls back to a local heuristic guess when the classifier responds with an error status", async () => {
+  it("has no category when the classifier responds with an error status", async () => {
     process.env.EXPO_PUBLIC_CLASSIFIER_API_URL = "http://classifier.example";
     vi.stubGlobal(
       "fetch",
@@ -84,10 +83,10 @@ describe("classifyTrashPhotoWithModel", () => {
 
     const result = await classifyTrashPhotoWithModel("file://photo.jpg");
 
-    expect(result.source).toBe("heuristic-local");
+    expect(result.category).toBeNull();
   });
 
-  it("falls back to a local heuristic guess when the server returns a category outside the known set", async () => {
+  it("has no category when the server returns a category outside the known set", async () => {
     process.env.EXPO_PUBLIC_CLASSIFIER_API_URL = "http://classifier.example";
     vi.stubGlobal(
       "fetch",
@@ -99,7 +98,24 @@ describe("classifyTrashPhotoWithModel", () => {
 
     const result = await classifyTrashPhotoWithModel("file://photo.jpg");
 
-    expect(result.source).toBe("heuristic-local");
+    expect(result.category).toBeNull();
+  });
+
+  it.each(["organic", "textile", "ewaste"])("accepts the newer category %s", async (category) => {
+    process.env.EXPO_PUBLIC_CLASSIFIER_API_URL = "http://classifier.example";
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({ category, confidence: 0.4, mode: "model" }),
+      }),
+    );
+
+    expect(await classifyTrashPhotoWithModel("file://photo.jpg")).toEqual({
+      category,
+      confidence: 0.4,
+      isConfident: false,
+    });
   });
 
   it("clamps an out-of-range confidence value into [0, 1]", async () => {
@@ -140,13 +156,13 @@ describe("classifyTrashPhotoWithModel", () => {
     expect([first.category, second.category, third.category]).toEqual(["paper", "glass", "trash"]);
   });
 
-  it("falls back to a local heuristic guess when no classifier endpoint is reachable at all (classifier unavailable)", async () => {
+  it("has no category when no classifier endpoint is reachable at all (classifier unavailable)", async () => {
     // No EXPO_PUBLIC_CLASSIFIER_API_URL, no dev hostUri, __DEV__ candidates
     // (127.0.0.1 etc.) still get attempted but all fail here.
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("connection refused")));
 
     const result = await classifyTrashPhotoWithModel("file://photo.jpg");
 
-    expect(result.source).toBe("heuristic-local");
+    expect(result.category).toBeNull();
   });
 });
