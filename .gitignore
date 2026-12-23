@@ -34,6 +34,7 @@ Thumbs.db
 server/taco-dataset/
 server/dataset-trashnet/
 server/dataset-openimages/
+server/dataset-waste/
 server/models/*
 !server/models/class_names.json
 !server/models/training_config.json

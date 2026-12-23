@@ -1,12 +1,13 @@
 """
-Trains and evaluates the 9-class MobileNetV2 that classifier_api.py serves,
-on the dataset built by build_openimages_dataset.py.
+Trains and evaluates the 9-class MobileNetV2 that classifier_api.py serves, on
+the datasets built by build_openimages_dataset.py and build_waste_photos_dataset.py.
 
 Run (see DATASET.md for where the starting checkpoint comes from):
-  python server/train_openimages.py --start-checkpoint /tmp/six_class.pth
+  python server/train_photo_classifier.py --start-checkpoint /tmp/six_class.pth
 
 Writes to --output (default server/models, replacing the served model):
-  trash_classifier.pth    the epoch with the best validation macro recall
+  trash_classifier.pth    the epoch with the best validation recall, averaged
+                          over the photo sources
   class_names.json        class order of the output layer
   training_config.json    data, hyperparameters and per-epoch history
   evaluation_report.json  results on the test split, which plays no part in
@@ -21,6 +22,7 @@ import time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import NamedTuple
 
 import numpy as np
 import torch
@@ -41,7 +43,7 @@ IMAGENET_MEAN = [0.485, 0.456, 0.406]
 IMAGENET_STD = [0.229, 0.224, 0.225]
 
 SEED = 42
-EPOCHS = 9
+EPOCHS = 8
 BATCH_SIZE = 48
 AUGMENT_GROUP = 8  # images that share one random augmentation
 LOADED_SIZE = 240  # images are held in memory at this size
@@ -53,18 +55,36 @@ WARMUP_FRACTION = 0.15
 WEIGHT_DECAY = 0.02
 LABEL_SMOOTHING = 0.08
 
-Split = tuple[torch.Tensor, torch.Tensor]  # uint8 images, class indices
+DEFAULT_SOURCE = "openimages"  # for manifest entries that name no source
 
 
-def load_split(dataset: Path, entries: list[dict]) -> Split:
+class Split(NamedTuple):
+    images: torch.Tensor  # uint8
+    labels: torch.Tensor  # class indices
+    sources: np.ndarray  # name of the dataset each photo comes from
+
+
+def read_manifests(datasets: list[Path]) -> dict[str, list[dict]]:
+    """The entries of all datasets together, with absolute paths."""
+    merged: dict[str, list[dict]] = {"train": [], "val": [], "test": []}
+    for dataset in datasets:
+        manifest = json.loads((dataset / "manifest.json").read_text(encoding="utf-8"))
+        for name, entries in merged.items():
+            for entry in manifest[name]:
+                source = entry.get("source", DEFAULT_SOURCE)
+                entries.append({**entry, "path": dataset / entry["path"], "source": source})
+    return merged
+
+
+def load_split(entries: list[dict]) -> Split:
     def load(entry: dict) -> np.ndarray:
-        with Image.open(dataset / entry["path"]) as image:
+        with Image.open(entry["path"]) as image:
             return np.asarray(image.convert("RGB").resize((LOADED_SIZE, LOADED_SIZE), Image.BILINEAR))
 
     with ThreadPoolExecutor(4) as executor:
         images = np.stack(list(executor.map(load, entries)))
     labels = torch.tensor([CLASS_NAMES.index(entry["label"]) for entry in entries])
-    return torch.from_numpy(images).permute(0, 3, 1, 2), labels
+    return Split(torch.from_numpy(images).permute(0, 3, 1, 2), labels, np.array([entry["source"] for entry in entries]))
 
 
 def normalize(images: torch.Tensor) -> torch.Tensor:
@@ -125,9 +145,23 @@ def score(predicted: torch.Tensor, labels: torch.Tensor, class_names: list[str])
     }
 
 
+def score_sources(predicted: torch.Tensor, split: Split) -> dict[str, dict]:
+    """A score per source, over the classes that have photos in it."""
+    results = {}
+    for source in sorted(set(split.sources.tolist())):
+        chosen = torch.from_numpy(split.sources == source)
+        result = score(predicted[chosen], split.labels[chosen], CLASS_NAMES)
+        result["per_class"] = {name: value for name, value in result["per_class"].items() if value["support"]}
+        for average, metric in (("macro_recall", "recall"), ("macro_f1", "f1")):
+            values = [value[metric] for value in result["per_class"].values()]
+            result[average] = round(sum(values) / len(values), 4)
+        results[source] = result
+    return results
+
+
 def train(model: nn.Module, train_split: Split, val_split: Split, epochs: int) -> tuple[dict, list[dict]]:
     """Returns the best state_dict and the per-epoch history."""
-    images, labels = train_split
+    images, labels, sources = train_split
     count = len(labels)
     steps_per_epoch = count // BATCH_SIZE
     if steps_per_epoch == 0:
@@ -141,9 +175,12 @@ def train(model: nn.Module, train_split: Split, val_split: Split, epochs: int) -
             transforms.ColorJitter(0.35, 0.35, 0.3, 0.03),
         ]
     )
-    # Rare classes are drawn more often, by the inverse square root of their size.
-    sample_weights = (1 / torch.bincount(labels).float().sqrt())[labels]
+    # Photos of a class that is rare in its source are drawn more often, by the
+    # inverse square root of how many there are.
+    group_sizes = Counter(zip(sources, labels.tolist()))
+    sample_weights = torch.tensor([group_sizes[group] ** -0.5 for group in zip(sources, labels.tolist())])
 
+    model.to(memory_format=torch.channels_last)  # about a quarter faster on a CPU
     frozen, trainable = model.features[:FROZEN_BLOCKS], model.features[FROZEN_BLOCKS:]
     for parameter in frozen.parameters():
         parameter.requires_grad = False
@@ -172,26 +209,28 @@ def train(model: nn.Module, train_split: Split, val_split: Split, epochs: int) -
         for step in range(steps_per_epoch):
             batch = order[step * BATCH_SIZE : (step + 1) * BATCH_SIZE]
             augmented = torch.cat([augment(images[group]) for group in batch.split(AUGMENT_GROUP)])
-            loss = criterion(model(normalize(augmented)), labels[batch])
+            inputs = normalize(augmented).contiguous(memory_format=torch.channels_last)
+            loss = criterion(model(inputs), labels[batch])
             optimizer.zero_grad()
             loss.backward()
             optimizer.step()
             scheduler.step()
             total_loss += loss.item()
 
-        result = score(predict(model, val_split[0]), val_split[1], CLASS_NAMES)
+        results = score_sources(predict(model, val_split.images), val_split)
+        recall = sum(result["macro_recall"] for result in results.values()) / len(results)
         history.append(
             {
                 "epoch": epoch,
                 "train_loss": total_loss / steps_per_epoch,
-                "val_accuracy": result["accuracy"],
-                "val_macro_recall": result["macro_recall"],
+                "val_accuracy": {source: result["accuracy"] for source, result in results.items()},
+                "val_macro_recall": round(recall, 4),
                 "seconds": round(time.time() - start, 1),
             }
         )
         print(history[-1], flush=True)
-        if result["macro_recall"] > best_recall:
-            best_recall = result["macro_recall"]
+        if recall > best_recall:
+            best_recall = recall
             best_state = {key: value.clone() for key, value in model.state_dict().items()}
     return best_state, history
 
@@ -202,7 +241,9 @@ def write_json(path: Path, content: object) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Train the 9-class trash classifier.")
-    parser.add_argument("--dataset", type=Path, default=SERVER_DIR / "dataset-openimages")
+    parser.add_argument(
+        "--datasets", type=Path, nargs="+", default=[SERVER_DIR / "dataset-openimages", SERVER_DIR / "dataset-waste"]
+    )
     # Training starts from the earlier 6-class TrashNet model rather than from
     # scratch: its lower layers are ImageNet weights, which this many photos
     # could not teach, and its output layer already knows six of the classes.
@@ -213,8 +254,8 @@ def main() -> None:
     args = parser.parse_args()
 
     torch.manual_seed(SEED)
-    manifest = json.loads((args.dataset / "manifest.json").read_text(encoding="utf-8"))
-    splits = {name: load_split(args.dataset, manifest[name]) for name in ("train", "val", "test")}
+    manifest = read_manifests(args.datasets)
+    splits = {name: load_split(entries) for name, entries in manifest.items()}
 
     start = build_model(len(START_CLASSES))
     start.load_state_dict(torch.load(args.start_checkpoint, map_location="cpu", weights_only=True))
@@ -222,10 +263,11 @@ def main() -> None:
     best_state, history = train(model, splits["train"], splits["val"], args.epochs)
     model.load_state_dict(best_state)
 
-    test_images, test_labels = splits["test"]
+    test_images, test_labels, test_sources = splits["test"]
     predicted = predict(model, test_images)
     known = test_labels < len(START_CLASSES)
     report = score(predicted, test_labels, CLASS_NAMES)
+    report["per_source"] = score_sources(predicted, splits["test"])
     report["confusion_matrix"] = {
         "labels": CLASS_NAMES,
         "matrix": confusion_matrix(test_labels, predicted, labels=list(range(len(CLASS_NAMES)))).tolist(),
@@ -233,21 +275,29 @@ def main() -> None:
     # The same test photos of the six original classes, for old against new.
     # The new model can also answer with one of the other three, which counts
     # as a miss here.
-    report["six_class_subset"] = {
-        "starting_checkpoint": score(predict(start, test_images[known]), test_labels[known], START_CLASSES),
-        "this_model": score(predicted[known], test_labels[known], START_CLASSES),
-    }
+    start_predicted = predict(start, test_images[known])
+    report["six_class_subset"] = {}
+    for source in sorted(set(test_sources.tolist())):
+        chosen = torch.from_numpy(test_sources == source)
+        labels = test_labels[known & chosen]
+        report["six_class_subset"][source] = {
+            "starting_checkpoint": score(start_predicted[chosen[known]], labels, START_CLASSES),
+            "this_model": score(predicted[known & chosen], labels, START_CLASSES),
+        }
 
     config = {
-        "model_version": "openimages-mobilenetv2-v2",
+        "model_version": "mixed-mobilenetv2-v3",
         "architecture": f"mobilenet_v2 (torchvision) + Linear(1280, {len(CLASS_NAMES)}) head",
         "starting_checkpoint": "6-class TrashNet model (trashnet-mobilenetv2-v1), itself started from ImageNet",
         "dataset": {
-            "name": "Open Images V7 selection (build_openimages_dataset.py)",
-            "source": "https://storage.googleapis.com/openimages/web/index.html",
-            "license": "annotations CC BY 4.0, images listed as CC BY 2.0",
-            "class_counts": {name: Counter(e["label"] for e in entries) for name, entries in manifest.items()},
-            "label_sources": {name: Counter(e["label_source"] for e in entries) for name, entries in manifest.items()},
+            "sources": "see server/DATASET.md",
+            "class_counts": {
+                name: {
+                    source: Counter(e["label"] for e in entries if e["source"] == source)
+                    for source in sorted({e["source"] for e in entries})
+                }
+                for name, entries in manifest.items()
+            },
         },
         "class_names": CLASS_NAMES,
         "preprocessing": {
@@ -265,7 +315,7 @@ def main() -> None:
             "weight_decay": WEIGHT_DECAY,
             "label_smoothing": LABEL_SMOOTHING,
             "frozen_blocks": FROZEN_BLOCKS,
-            "class_imbalance_handling": "sampling by inverse square root of class size, training split only",
+            "class_imbalance_handling": "sampling by inverse square root of the class's size within its source, training split only",
             "augmentation": "RandomResizedCrop, RandomHorizontalFlip, RandomRotation(20), ColorJitter; training split only",
         },
         "best_val_macro_recall": max(epoch["val_macro_recall"] for epoch in history),

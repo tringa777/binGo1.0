@@ -9,7 +9,7 @@ Builds the 9-class training set from Open Images V7.
   3. Downloads the images from the public S3 bucket, crops the ones that
      were chosen by bounding box, and shrinks them to 288 px (short side).
   4. Writes <output>/manifest.json: {"train": [...], "val": [...],
-     "test": [...]}, which train_openimages.py reads.
+     "test": [...]}, which train_photo_classifier.py reads.
 
 Every manifest entry has a "label_source":
   human                       a person confirmed the image-level label

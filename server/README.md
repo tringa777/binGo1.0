@@ -6,18 +6,26 @@ FastAPI service that classifies a trash photo into one of 9 categories (`cardboa
 
 ## Training the real model
 
-The model is a MobileNetV2 trained on photos selected from Open Images V7. See `DATASET.md` for the classes, licences, limits and full steps. Short version:
+The model is a MobileNetV2 trained on about 22,000 photos from four sources: Open Images V7, TrashNet, a household-waste collection and TACO street litter. See `DATASET.md` for the classes, licences, limits and full steps. Short version:
 
 ```bash
 pip install -r server/requirements-train.txt     # adds dataset/training tooling on top of requirements.txt
 python server/build_openimages_dataset.py        # reads over 12 GB of label files, downloads the photos, writes manifest.json
+python server/build_waste_photos_dataset.py      # the other three; needs TrashNet downloaded and split first, see DATASET.md
 git show 9680108:server/models/trash_classifier.pth > /tmp/six_class.pth   # the 6-class model training starts from
-python server/train_openimages.py --start-checkpoint /tmp/six_class.pth    # trains, evaluates, writes server/models/*
+python server/train_photo_classifier.py --start-checkpoint /tmp/six_class.pth   # trains, evaluates, writes server/models/*
 ```
 
-Test results: 85.3% of 1,151 test photos right over 9 classes. On the photos of the six original classes it gets 77.6% right, against 52.6% for the earlier model.
+Share of test photos right, by source:
 
-Part of the labels, including part of the test set, are machine-generated. The test photos come from the same source as the training photos, and no photos from Prishtina were tested, so expect lower accuracy in real use.
+| Test photos from | This model, 9 classes | This model, six original classes | Earlier TrashNet model, same six |
+|---|---:|---:|---:|
+| Open Images (everyday photos) | **83.3%** of 1,151 | 74.2% | 52.5% |
+| TrashNet (one item, plain background) | **88.0%** of 384 | 88.0% | 87.8% |
+| Garbage collection (household waste) | **95.2%** of 2,305 | 93.3% | 55.2% |
+| TACO (litter outdoors) | **62.8%** of 403 | 63.1% | 28.1% |
+
+The test photos come from the same sources as the training photos, some labels are machine-generated, and no photos from Prishtina were tested, so expect lower accuracy in real use.
 
 The weights are tracked in git because deploys build from the repo. `class_names.json`, `training_config.json` and `evaluation_report.json` record what was trained and how it scored.
 

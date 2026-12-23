@@ -1,44 +1,135 @@
 {
-  "model_version": "openimages-mobilenetv2-v2",
+  "model_version": "mixed-mobilenetv2-v3",
   "architecture": "mobilenet_v2 (torchvision) + Linear(1280, 9) head",
   "starting_checkpoint": "6-class TrashNet model (trashnet-mobilenetv2-v1), itself started from ImageNet",
   "dataset": {
-    "name": "Open Images V7 selection (build_openimages_dataset.py)",
-    "source": "https://storage.googleapis.com/openimages/web/index.html",
-    "license": "annotations CC BY 4.0, images listed as CC BY 2.0",
+    "sources": "see server/DATASET.md",
     "class_counts": {
       "train": {
-        "cardboard": 954,
-        "glass": 1800,
-        "metal": 1337,
-        "paper": 1103,
-        "plastic": 657,
-        "organic": 1705,
-        "textile": 1800,
-        "ewaste": 1729,
-        "trash": 332
+        "garbage": {
+          "glass": 1000,
+          "textile": 1000,
+          "ewaste": 687,
+          "paper": 614,
+          "trash": 552,
+          "plastic": 911,
+          "cardboard": 875,
+          "organic": 785,
+          "metal": 478
+        },
+        "openimages": {
+          "cardboard": 954,
+          "glass": 1800,
+          "metal": 1337,
+          "paper": 1103,
+          "plastic": 657,
+          "organic": 1705,
+          "textile": 1800,
+          "ewaste": 1729,
+          "trash": 332
+        },
+        "taco": {
+          "plastic": 1088,
+          "metal": 278,
+          "cardboard": 143,
+          "textile": 5,
+          "glass": 124,
+          "trash": 282,
+          "paper": 84,
+          "ewaste": 1,
+          "organic": 3
+        },
+        "trashnet": {
+          "plastic": 337,
+          "glass": 350,
+          "cardboard": 282,
+          "trash": 95,
+          "paper": 415,
+          "metal": 287
+        }
       },
       "val": {
-        "cardboard": 112,
-        "glass": 89,
-        "metal": 88,
-        "paper": 63,
-        "plastic": 48,
-        "organic": 112,
-        "textile": 112,
-        "ewaste": 112,
-        "trash": 31
+        "garbage": {
+          "metal": 24,
+          "textile": 369,
+          "paper": 41,
+          "plastic": 60,
+          "organic": 40,
+          "glass": 104,
+          "trash": 37,
+          "cardboard": 43,
+          "ewaste": 50
+        },
+        "openimages": {
+          "cardboard": 112,
+          "glass": 89,
+          "metal": 88,
+          "paper": 63,
+          "plastic": 48,
+          "organic": 112,
+          "textile": 112,
+          "ewaste": 112,
+          "trash": 31
+        },
+        "taco": {
+          "plastic": 85,
+          "metal": 17,
+          "trash": 13,
+          "cardboard": 9,
+          "glass": 5,
+          "paper": 6
+        },
+        "trashnet": {
+          "paper": 89,
+          "plastic": 72,
+          "glass": 75,
+          "cardboard": 60,
+          "metal": 61,
+          "trash": 20
+        }
       },
       "test": {
-        "cardboard": 168,
-        "glass": 134,
-        "metal": 133,
-        "paper": 94,
-        "plastic": 71,
-        "organic": 168,
-        "textile": 168,
-        "ewaste": 168,
-        "trash": 47
+        "garbage": {
+          "textile": 1105,
+          "trash": 111,
+          "plastic": 172,
+          "glass": 313,
+          "metal": 75,
+          "paper": 101,
+          "cardboard": 155,
+          "organic": 157,
+          "ewaste": 116
+        },
+        "openimages": {
+          "cardboard": 168,
+          "glass": 134,
+          "metal": 133,
+          "paper": 94,
+          "plastic": 71,
+          "organic": 168,
+          "textile": 168,
+          "ewaste": 168,
+          "trash": 47
+        },
+        "taco": {
+          "metal": 73,
+          "plastic": 190,
+          "glass": 13,
+          "cardboard": 43,
+          "trash": 60,
+          "paper": 19,
+          "organic": 2,
+          "ewaste": 1,
+          "textile": 2
+        },
+        "trashnet": {
+          "trash": 22,
+          "cardboard": 61,
+          "paper": 90,
+          "plastic": 73,
+          "metal": 62,
+          "glass": 76
+        }
       }
     }
   },
@@ -71,7 +162,7 @@
   },
   "training": {
     "seed": 42,
-    "epochs": 9,
+    "epochs": 8,
     "batch_size": 48,
     "optimizer": "AdamW with OneCycleLR",
     "features_lr": 0.0004,
@@ -79,73 +170,106 @@
     "weight_decay": 0.02,
     "label_smoothing": 0.08,
     "frozen_blocks": 4,
-    "class_imbalance_handling": "sampling by inverse square root of class size, training split only",
+    "class_imbalance_handling": "sampling by inverse square root of the class's size within its source, training split only",
     "augmentation": "RandomResizedCrop, RandomHorizontalFlip, RandomRotation(20), ColorJitter; training split only"
   },
-  "best_val_macro_recall": 0.8799125750859579,
+  "best_val_macro_recall": 0.8346,
   "history": [
     {
       "epoch": 1,
-      "train_loss": 1.2375550473792643,
-      "val_acc": 0.8148630857467651,
-      "val_macro_recall": 0.820849723286099,
-      "seconds": 253.77410578727722
+      "train_loss": 1.2922711235025655,
+      "val_accuracy": {
+        "garbage": 0.9036,
+        "openimages": 0.7836,
+        "taco": 0.5852,
+        "trashnet": 0.7162
+      },
+      "val_macro_recall": 0.677,
+      "seconds": 455.3
     },
     {
       "epoch": 2,
-      "train_loss": 0.9255080497214563,
-      "val_acc": 0.8122555613517761,
-      "val_macro_recall": 0.8314650687906477,
-      "seconds": 287.1800489425659
+      "train_loss": 1.0220680414334586,
+      "val_accuracy": {
+        "garbage": 0.9323,
+        "openimages": 0.8201,
+        "taco": 0.5185,
+        "trashnet": 0.8647
+      },
+      "val_macro_recall": 0.7972,
+      "seconds": 452.2
     },
     {
       "epoch": 3,
-      "train_loss": 0.8128107074443801,
-      "val_acc": 0.8200782537460327,
-      "val_macro_recall": 0.82624927494261,
-      "seconds": 242.0484836101532
+      "train_loss": 0.8996755475583283,
+      "val_accuracy": {
+        "garbage": 0.9049,
+        "openimages": 0.8136,
+        "taco": 0.5852,
+        "trashnet": 0.809
+      },
+      "val_macro_recall": 0.76,
+      "seconds": 431.7
     },
     {
       "epoch": 4,
-      "train_loss": 0.732574419884742,
-      "val_acc": 0.855280339717865,
-      "val_macro_recall": 0.8528236150741577,
-      "seconds": 362.2954378128052
+      "train_loss": 0.8121007888213448,
+      "val_accuracy": {
+        "garbage": 0.9362,
+        "openimages": 0.8266,
+        "taco": 0.6074,
+        "trashnet": 0.87
+      },
+      "val_macro_recall": 0.7863,
+      "seconds": 438.6
     },
     {
       "epoch": 5,
-      "train_loss": 0.7010157601239813,
-      "val_acc": 0.8539765477180481,
-      "val_macro_recall": 0.8601213097572327,
-      "seconds": 307.5824360847473
+      "train_loss": 0.74108114566492,
+      "val_accuracy": {
+        "garbage": 0.9453,
+        "openimages": 0.8566,
+        "taco": 0.637,
+        "trashnet": 0.8992
+      },
+      "val_macro_recall": 0.8035,
+      "seconds": 443.5
     },
     {
       "epoch": 6,
-      "train_loss": 0.6426573473692946,
-      "val_acc": 0.8644067645072937,
-      "val_macro_recall": 0.8737346728642782,
-      "seconds": 278.6746668815613
+      "train_loss": 0.6901055522586989,
+      "val_accuracy": {
+        "garbage": 0.957,
+        "openimages": 0.8709,
+        "taco": 0.6296,
+        "trashnet": 0.9125
+      },
+      "val_macro_recall": 0.8289,
+      "seconds": 445.4
     },
     {
       "epoch": 7,
-      "train_loss": 0.6077343532304723,
-      "val_acc": 0.8722294569015503,
-      "val_macro_recall": 0.8799125750859579,
-      "seconds": 239.94359350204468
+      "train_loss": 0.6369160898353743,
+      "val_accuracy": {
+        "garbage": 0.9544,
+        "openimages": 0.8579,
+        "taco": 0.6519,
+        "trashnet": 0.9072
+      },
+      "val_macro_recall": 0.8346,
+      "seconds": 424.0
     },
     {
       "epoch": 8,
-      "train_loss": 0.5762524888988285,
-      "val_acc": 0.8617992401123047,
-      "val_macro_recall": 0.8667951358689202,
-      "seconds": 236.99772953987122
-    },
-    {
-      "epoch": 9,
-      "train_loss": 0.5641314228878745,
-      "val_acc": 0.8670143485069275,
-      "val_macro_recall": 0.8772879110442268,
-      "seconds": 238.81608986854553
+      "train_loss": 0.6128576417979987,
+      "val_accuracy": {
+        "garbage": 0.9583,
+        "openimages": 0.8631,
+        "taco": 0.6741,
+        "trashnet": 0.9125
+      },
+      "val_macro_recall": 0.8333,
+      "seconds": 460.3
     }
   ]
 }

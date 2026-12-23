@@ -1,8 +1,109 @@
 # Dataset
 
 The served model knows 9 classes: `cardboard`, `glass`, `metal`, `paper`, `plastic`,
-`trash`, `organic`, `textile`, `ewaste`. It is trained on photos from Open Images V7,
-starting from an earlier 6-class model trained on TrashNet (second half of this file).
+`trash`, `organic`, `textile`, `ewaste`. It is trained on four photo sources, starting
+from an earlier 6-class model trained on TrashNet alone (last part of this file).
+
+| Source | What the photos show | Licence | Train | Validation | Test |
+|---|---|---|---:|---:|---:|
+| Open Images V7 selection | everyday photos | annotations CC BY 4.0, images listed as CC BY 2.0 | 11,417 | 767 | 1,151 |
+| [TrashNet](https://huggingface.co/datasets/garythung/trashnet) | one item on a plain background | MIT | 1,766 | 377 | 384 |
+| [Garbage collection](https://huggingface.co/datasets/omasteam/waste-garbage-management-dataset) | household waste, many product-style photos from the web | dataset listed as MIT, rights of single photos unknown | 6,902 | 768 | 2,305 |
+| [TACO](https://huggingface.co/datasets/berkimren/taco-litter-exif-fixed-coco) | litter lying outdoors | annotations CC BY 4.0, photos vary | 2,008 | 135 | 403 |
+| **Total** | | | **22,093** | **2,047** | **4,243** |
+
+None of the photos are stored in this repo.
+
+**Why four:** a model trained only on Open Images got 85% of its own test photos right
+but 37% of TrashNet's. The TrashNet model did the reverse, with 86% and 53%. Neither
+kind of photo is enough for the other, and people will take both.
+
+## Results
+
+| Test photos from | This model, 9 classes | This model, six original classes | Earlier TrashNet model, same six |
+|---|---:|---:|---:|
+| Open Images (everyday photos) | **83.3%** of 1,151 | 74.2% | 52.5% |
+| TrashNet (one item, plain background) | **88.0%** of 384 | 88.0% | 87.8% |
+| Garbage collection (household waste) | **95.2%** of 2,305 | 93.3% | 55.2% |
+| TACO (litter outdoors) | **62.8%** of 403 | 63.1% | 28.1% |
+
+Litter outdoors is the hardest: small, crumpled or dirty pieces on busy ground.
+
+The garbage collection is gathered from the web, and copies the duplicate search missed
+may be in both training and test. Read that row as the most optimistic.
+
+All 4,243 test photos together (88.2% right; over half come from the garbage collection):
+
+| Class | Precision | Recall | Test photos |
+|---|---:|---:|---:|
+| cardboard | 85.2% | 73.1% | 427 |
+| glass | 93.0% | 89.5% | 536 |
+| metal | 82.3% | 82.5% | 343 |
+| paper | 78.6% | 84.5% | 304 |
+| plastic | 84.0% | 79.6% | 506 |
+| trash | 72.6% | 82.9% | 240 |
+| organic | 87.2% | 96.0% | 327 |
+| textile | 98.9% | 95.8% | 1,275 |
+| ewaste | 80.7% | 96.5% | 285 |
+
+`models/evaluation_report.json` has the full numbers.
+
+## Limits of these results
+
+- **Test photos come from the same sources as the training photos.** They are different
+  photos, but the same kind of photo. Expect lower accuracy on photos taken in the app.
+- **No photos from Prishtina were tested.**
+- **Part of the Open Images labels are machine-generated, including part of its test
+  set.** 138 of its 1,151 test photos were selected by a machine label alone, including
+  all 47 `trash` photos. Another 172 are bottle or box crops whose material comes from
+  a machine label.
+- The labels of the garbage collection were not checked. Its `cardboard` class includes
+  drink cartons, for example.
+- Near-duplicates were removed within the garbage collection and between it and
+  TrashNet, not within or between the other sources.
+- TACO has almost no `organic`, `textile` or `ewaste` pieces.
+
+## Waste photos
+
+`build_waste_photos_dataset.py` prepares TrashNet, the garbage collection and TACO:
+
+- **TrashNet** keeps the split of `prepare_dataset.py`, so its test photos are the ones
+  the earlier model was tested on.
+- **Garbage collection:** it contains TrashNet, so 2,617 photos that match a TrashNet
+  photo are dropped. Of near-duplicates one is kept, or none if their labels differ.
+  Batteries count as `ewaste`, clothes and shoes as `textile`, biological as `organic`.
+  At most 1,000 training photos per class are used.
+- **TACO:** every marked piece of litter at least 120 pixels long is cropped to a
+  square. All pieces from one photo stay in the same split. Mixed materials such as
+  drink cartons, paper cups and crisp packets are left out.
+
+## Reproducing
+
+```bash
+pip install -r server/requirements-train.txt
+
+# Reads over 12 GB of label CSVs (only matching rows are stored) and downloads the photos.
+python server/build_openimages_dataset.py
+
+# Download and split TrashNet first ("Reproducing the download" at the end of this
+# file, up to prepare_dataset.py). Then this fetches the other two, about 4 GB.
+python server/build_waste_photos_dataset.py
+
+# The 6-class TrashNet model that training starts from, as it was in this repo:
+git show 9680108:server/models/trash_classifier.pth > /tmp/six_class.pth
+
+# Replaces the files in server/models/. Use --output to write elsewhere.
+python server/train_photo_classifier.py --start-checkpoint /tmp/six_class.pth
+```
+
+The training script needs about 8 GB of memory, as it holds all photos in memory.
+
+The Open Images script selects from the same candidate photos as the served model, but will
+not give a byte-identical dataset: the original run drew the machine-labelled photos in
+an unseeded order, so some of those differ, and so does the split between validation
+and test. Expect similar scores, not equal ones.
+
+`server/dataset-openimages/` and `server/dataset-waste/` are gitignored.
 
 ## Open Images V7 selection (9 classes)
 
@@ -13,9 +114,6 @@ the photos and downloads them from the public S3 bucket.
 **Licences:** the annotations are CC BY 4.0. The images are listed as CC BY 2.0; Open
 Images asks users to check the licence of each image themselves, and that was not done
 here. The photos are not stored in this repo.
-
-**Why not TrashNet alone:** it has 2,527 photos of single items on a plain background
-and no organic, textile or e-waste class.
 
 ### What counts as each class
 
@@ -44,7 +142,7 @@ The exact label ids, and which labels are used from which source, are at the top
 - Training photos come from Open Images' train split, validation and test photos from
   its validation and test splits, so no photo id is in both.
 
-### Photos used for the served model
+### Photos per class
 
 | Class | Train | Validation | Test |
 |---|---:|---:|---:|
@@ -59,72 +157,17 @@ The exact label ids, and which labels are used from which source, are at the top
 | ewaste | 1,729 | 112 | 168 |
 | **Total** | **11,417** | **767** | **1,151** |
 
-### Results
+### Known gaps
 
-On the 1,151 test photos the model gets **85.3%** right (average recall over the 9 classes 86.0%).
-
-| Class | Precision | Recall | Test photos |
-|---|---:|---:|---:|
-| cardboard | 81.1% | 61.3% | 168 |
-| glass | 95.6% | 80.6% | 134 |
-| metal | 82.2% | 83.5% | 133 |
-| paper | 83.1% | 73.4% | 94 |
-| plastic | 73.9% | 91.5% | 71 |
-| trash | 74.2% | 97.9% | 47 |
-| organic | 84.8% | 96.4% | 168 |
-| textile | 94.2% | 96.4% | 168 |
-| ewaste | 86.7% | 92.9% | 168 |
-
-Cardboard is the weakest class: about 4 in 10 cardboard photos get another answer, most often `organic`, `trash`, `paper` or `ewaste`.
-
-On the 647 test photos of the six original classes, the earlier TrashNet model gets 52.6% right and this one 77.6%. The earlier model's 86.2% was measured on TrashNet's own studio-style photos. This model has not been measured on TrashNet. `models/evaluation_report.json` has the full numbers.
-
-### Limits of these results
-
-- **Part of the labels are machine-generated, including part of the test set.** They
-  come from Open Images' own image classifier. In the test set, 138 of 1,151 photos
-  (12%) were selected by a machine label alone, including all 47 `trash` photos.
-  Another 172 (15%) are bottle or box crops whose material comes from a machine label.
-  A wrong machine label counts against, or in favour of, the model.
-- **Test photos come from the same source as the training photos.** They are different
-  photos, but the same kind of photo. Expect lower accuracy on photos taken in the app.
-- **No photos from Prishtina were tested.**
 - The labels describe objects, not waste. Most `ewaste`, `textile` and `organic`
   photos show items in use or fresh food, not things thrown away.
-- `trash`, `plastic` and `paper` have the fewest test photos (47, 71 and 94), so their
-  scores are the least certain.
-- Near-duplicate photos were not searched for.
 - Open Images spells a human-confirmed label as `1` in some rows and `1.0` in others.
   Only the `1` rows were used, so some confirmed photos were missed or entered as
   machine-labelled. See `HUMAN_POSITIVE` in the build script.
 
-### Reproducing
-
-```bash
-pip install -r server/requirements-train.txt
-
-# Reads over 12 GB of label CSVs (only matching rows are stored) and downloads the photos.
-python server/build_openimages_dataset.py
-
-# The 6-class TrashNet model that training starts from, as it was in this repo:
-git show 9680108:server/models/trash_classifier.pth > /tmp/six_class.pth
-
-# Replaces the files in server/models/. Use --output to write elsewhere.
-python server/train_openimages.py --start-checkpoint /tmp/six_class.pth
-```
-
-The training script needs about 6 GB of memory, as it holds all photos in memory.
-
-The build script selects from the same candidate photos as the served model, but will
-not give a byte-identical dataset: the original run drew the machine-labelled photos in
-an unseeded order, so some of those differ, and so does the split between validation
-and test. Expect similar scores, not equal ones.
-
-`server/dataset-openimages/` is gitignored.
-
 ## TrashNet (6 classes, starting checkpoint)
 
-This is how the earlier 6-class model was made. The 9-class training starts from it.
+This is how the earlier 6-class model was made. The 9-class training starts from it and reuses its photos.
 
 **Source:** https://huggingface.co/datasets/garythung/trashnet (mirror of the original
 [garythung/trashnet](https://github.com/garythung/trashnet) GitHub repo — a Stanford
