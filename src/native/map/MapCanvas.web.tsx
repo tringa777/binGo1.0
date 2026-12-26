@@ -20,9 +20,8 @@ const TILES = CARTO_API_KEY
       subdomains: "abcd",
     }
   : {
-      url: "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
+      url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
       attribution: OSM_CREDIT,
-      subdomains: "abc",
     };
 
 const userIcon = L.divIcon({
