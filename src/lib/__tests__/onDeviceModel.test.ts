@@ -58,6 +58,24 @@ describe("classifyOnDevice on phones", () => {
     expect((await late).category).toBe("glass");
   });
 
+  it("gives a waiting photo to the new page when the system stops the old one, but not an answered one", async () => {
+    connectPage(() => {});
+    const answered = classifyOnDevice(PHOTO);
+    const interrupted = classifyOnDevice(PHOTO);
+    const ids: number[] = [];
+    const collect = (script: string) => ids.push(Number(/classifyPhoto\((\d+)/.exec(script)?.[1]));
+    connectPage(null);
+    connectPage(collect);
+    receiveAnswer({ id: ids[0], prediction: { category: "glass", confidence: 0.8 } });
+    await answered;
+    connectPage(null);
+    connectPage(collect);
+
+    expect(ids).toEqual([ids[0], ids[1], ids[1]]);
+    receiveAnswer({ id: ids[1], prediction: { category: "paper", confidence: 0.7 } });
+    expect((await interrupted).category).toBe("paper");
+  });
+
   it("fails when the page never answers, so the caller can move on", async () => {
     vi.useFakeTimers();
     connectPage(() => {});

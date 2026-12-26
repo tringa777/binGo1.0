@@ -8,9 +8,9 @@ const LANGUAGES: { code: Language; name: string }[] = [
 ];
 
 export function LanguageToggle() {
-  const { language, setLanguage } = useI18n();
+  const { language, setLanguage, t } = useI18n();
   return (
-    <View style={styles.row} accessibilityRole="radiogroup">
+    <View style={styles.row} accessibilityRole="radiogroup" accessibilityLabel={t("profile.language")}>
       {LANGUAGES.map(({ code, name }) => {
         const active = code === language;
         return (
@@ -19,6 +19,7 @@ export function LanguageToggle() {
             onPress={() => setLanguage(code)}
             style={[styles.option, active && styles.optionActive]}
             accessibilityRole="radio"
+            accessibilityLabel={name}
             accessibilityState={{ checked: active }}
           >
             <Text style={[styles.label, active && styles.labelActive]}>{name}</Text>
@@ -31,7 +32,7 @@ export function LanguageToggle() {
 
 const styles = StyleSheet.create({
   row: { flexDirection: "row", padding: 4, borderRadius: radius.pill, backgroundColor: colors.card },
-  option: { minHeight: 40, justifyContent: "center", paddingHorizontal: 18, borderRadius: radius.pill },
+  option: { minHeight: 44, justifyContent: "center", paddingHorizontal: 18, borderRadius: radius.pill },
   optionActive: { backgroundColor: colors.forest },
   label: { fontFamily: fonts.bold, fontSize: 14, color: colors.forest },
   labelActive: { color: colors.white },

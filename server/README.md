@@ -1,5 +1,7 @@
 # Classifier service
 
+The app runs this model itself (`src/lib/onDeviceModel`, exported by `export_app_model.py`) and asks this service only if that fails.
+
 FastAPI service that classifies a trash photo into one of 9 categories (`cardboard`, `glass`, `metal`, `paper`, `plastic`, `trash`, `organic`, `textile`, `ewaste`).
 
 `server/models/class_names.json` decides which classes the model has and in what order, so an older 6-class checkpoint still works if its own `class_names.json` is next to it. Photos are turned upright using their EXIF orientation before they are classified.

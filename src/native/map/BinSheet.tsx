@@ -168,13 +168,6 @@ export function BinSheet({
               <Button label={t("map.directions")} icon="walk" onPress={onDirections} />
             )}
 
-            {message ? (
-              <View style={[styles.notice, styles.noticeError]} accessibilityLiveRegion="polite">
-                <Ionicons name="alert-circle" size={18} color={colors.danger} />
-                <Text style={[text.small, styles.flex, { color: colors.danger }]}>{message}</Text>
-              </View>
-            ) : null}
-
             <Text style={styles.section}>{t("map.howFull")}</Text>
             <View style={styles.row}>
               {LEVEL_REPORTS.map((option) => {
@@ -272,6 +265,16 @@ export function BinSheet({
               />
             )}
           </ScrollView>
+          {/* Outside the scroll view, so it is seen from whichever button caused it. */}
+          {message ? (
+            <View
+              style={[styles.notice, styles.noticeError, { margin: 16, marginBottom: insets.bottom + 16 }]}
+              accessibilityLiveRegion="polite"
+            >
+              <Ionicons name="alert-circle" size={18} color={colors.danger} />
+              <Text style={[text.small, styles.flex, { color: colors.danger }]}>{message}</Text>
+            </View>
+          ) : null}
         </View>
       </View>
     </Modal>

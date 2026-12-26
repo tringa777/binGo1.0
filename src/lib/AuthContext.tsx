@@ -5,6 +5,12 @@ import { supabase } from "./supabase";
 
 const GUEST_STORAGE_KEY = "bingo:auth:guest-mode:v1";
 
+/**
+ * Restoring an expired session offline retries for up to 30 seconds. Open the
+ * app after this long anyway; a late session still arrives through the listener.
+ */
+const RESTORE_TIMEOUT_MS = 5000;
+
 type AuthContextValue = {
   session: Session | null;
   user: User | null;
@@ -48,13 +54,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return;
     }
 
-    const restoreSession = supabase.auth.getSession().then(({ data }) => {
-      if (mounted) setSession(data.session);
-    });
+    const restoreSession = supabase.auth
+      .getSession()
+      .then(({ data }) => {
+        if (mounted) setSession(data.session);
+      })
+      .catch(() => {
+        // No session this launch — the user can still sign in again.
+      });
 
-    Promise.all([restoreGuestFlag, restoreSession]).finally(() => {
+    const finishLoading = () => {
       if (mounted) setIsLoading(false);
-    });
+    };
+    const restoreTimeout = setTimeout(finishLoading, RESTORE_TIMEOUT_MS);
+    Promise.all([restoreGuestFlag, restoreSession]).finally(finishLoading);
 
     const { data: listener } = supabase.auth.onAuthStateChange((_event, newSession) => {
       if (!mounted) return;
@@ -67,6 +80,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     return () => {
       mounted = false;
+      clearTimeout(restoreTimeout);
       listener.subscription.unsubscribe();
     };
   }, []);

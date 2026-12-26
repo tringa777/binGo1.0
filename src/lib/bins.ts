@@ -180,22 +180,25 @@ export async function saveBinsLocalStorage(bins: BinMarker[]): Promise<void> {
   }
 }
 
+/** The database's bins plus the bundled official ones, or null when it can't be reached. */
+async function loadBinsFromDatabase(): Promise<BinMarker[] | null> {
+  try {
+    const rows = await selectBins();
+    if (!rows) return null;
+    const bins = rows.map(toBinMarker).filter((bin) => bin.id);
+    await saveBinsLocalStorage(bins);
+    return withOfficialBins(bins);
+  } catch {
+    return null;
+  }
+}
+
 /**
  * All bins: the database's (or the offline cache when it can't be reached)
  * plus the official ones that ship with the app.
  */
 export async function loadBins(): Promise<BinMarker[]> {
-  try {
-    const rows = await selectBins();
-    if (rows) {
-      const bins = rows.map(toBinMarker).filter((bin) => bin.id);
-      await saveBinsLocalStorage(bins);
-      return withOfficialBins(bins);
-    }
-  } catch {
-    // Network error; use the cache below.
-  }
-  return withOfficialBins(await loadBinsLocalStorage());
+  return (await loadBinsFromDatabase()) ?? withOfficialBins(await loadBinsLocalStorage());
 }
 
 /**
@@ -397,6 +400,9 @@ export type RealtimeConnectionStatus = "connected" | "reconnecting";
 
 const RECONNECT_DELAY_MS = 4000;
 
+/** Makes every channel name new: joining one that is still closing does nothing. */
+let channelCount = 0;
+
 /**
  * Subscribe to real-time changes to the bins table.
  * Calls `onUpdate` whenever bins are added, updated, or deleted — including
@@ -426,11 +432,20 @@ export function subscribeToBinsRealtimeUpdates(
   const CONSECUTIVE_FAILURES_BEFORE_ERROR_LOG = 3;
   let consecutiveFailures = 0;
 
+  let latestReload = 0;
+  const reload = async () => {
+    const request = ++latestReload;
+    const updatedBins = await loadBinsFromDatabase();
+    // A failed load keeps what is on screen, which is newer than the cache;
+    // a slow one must not overwrite the answer to a later change.
+    if (updatedBins && !unsubscribed && request === latestReload) onUpdate(updatedBins);
+  };
+
   const connect = () => {
     if (unsubscribed) return;
 
     currentChannel = client
-      .channel("bins-realtime")
+      .channel(`bins-realtime-${++channelCount}`)
       .on(
         "postgres_changes",
         {
@@ -438,11 +453,8 @@ export function subscribeToBinsRealtimeUpdates(
           schema: "public",
           table: "bins",
         },
-        async () => {
-          // When any change occurs, fetch the full bins list
-          const updatedBins = await loadBins();
-          if (!unsubscribed) onUpdate(updatedBins);
-        },
+        // When any change occurs, fetch the full bins list
+        () => void reload(),
       )
       .subscribe((status) => {
         if (unsubscribed) return;
@@ -450,6 +462,8 @@ export function subscribeToBinsRealtimeUpdates(
         if (status === "SUBSCRIBED") {
           consecutiveFailures = 0;
           onStatusChange?.("connected");
+          // Changes made while (re)connecting were never announced.
+          void reload();
           return;
         }
 
@@ -471,6 +485,7 @@ export function subscribeToBinsRealtimeUpdates(
           // that don't self-heal, with a simple flat retry (not infinite
           // backoff — a single stuck retry loop is not worth the added
           // complexity for a map feature at this scale).
+          if (retryTimeout) clearTimeout(retryTimeout);
           retryTimeout = setTimeout(connect, RECONNECT_DELAY_MS);
         }
       });

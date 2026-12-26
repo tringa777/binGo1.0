@@ -30,7 +30,8 @@ export function MapScreen() {
   const routePoints = route?.points;
   useEffect(() => {
     if (routePoints && routePoints.length > 1) canvas.current?.fit(routePoints);
-  }, [routePoints]);
+    // `loading` matters: a route can be ready before there is a map to move.
+  }, [routePoints, map.loading]);
 
   if (map.loading) {
     return (
@@ -152,7 +153,7 @@ export function MapScreen() {
             <Pressable
               style={styles.tool}
               onPress={() =>
-                location ? canvas.current?.focus(location) : map.setMessage(t("map.locationNotAvailable"))
+                location ? canvas.current?.focus(location) : map.explainNoLocation()
               }
               accessibilityRole="button"
               accessibilityLabel={t("map.recenter")}

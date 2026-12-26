@@ -8,7 +8,9 @@ import {
   Switch,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import * as Linking from "expo-linking";
 import { router } from "expo-router";
+import { authErrorText } from "../../lib/authErrors";
 import { checkSupabaseReachable, getSupabaseConfigIssue, supabase } from "../../lib/supabase";
 import { colors, fonts, radius } from "../theme";
 import { BinBuddy } from "../ui/BinBuddy";
@@ -30,9 +32,13 @@ export function RegisterScreen() {
   });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
-  const set = (key: string, value: string | boolean) =>
+  const set = (key: string, value: string | boolean) => {
+    // Editing the form (a mistyped email, say) brings the Register button back.
+    setNotice(null);
     setForm((prev) => ({ ...prev, [key]: value }));
+  };
 
   const handleRegister = async () => {
     setError(null);
@@ -49,43 +55,57 @@ export function RegisterScreen() {
       return;
     }
 
-    const reachabilityIssue = await checkSupabaseReachable();
-    if (reachabilityIssue) {
-      setError(reachabilityIssue);
-      return;
-    }
-
     if (!supabase) {
       setError(t("register.supabaseNotConfiguredFull"));
       return;
     }
 
+    // Before the first request, so a second tap can't sign up twice.
     setLoading(true);
     try {
-      const { error: signUpError } = await supabase.auth.signUp({
+      const reachabilityIssue = await checkSupabaseReachable();
+      if (reachabilityIssue) {
+        console.warn(reachabilityIssue);
+        setError(t("register.cannotReachSupabase"));
+        return;
+      }
+
+      const { data, error: signUpError } = await supabase.auth.signUp({
         email: form.email.trim(),
         password: form.password,
         options: {
           data: { name: form.name.trim(), address: form.address.trim() },
+          // Without this the confirmation link opens the project's Site URL,
+          // which is http://localhost:3000 on a new project.
+          emailRedirectTo: Linking.createURL("profile"),
         },
       });
 
       if (signUpError) {
-        setError(signUpError.message);
+        setError(t(authErrorText(signUpError) ?? "register.registrationFailed"));
         return;
       }
 
-      // Try signing in immediately so users land in the app directly.
+      if (data.session) {
+        router.replace("/(tabs)/home");
+        return;
+      }
+
+      // Supabase hides that an email is already registered: it reports success
+      // with a user that has no identities, and sends no email.
+      if (data.user?.identities?.length !== 0) {
+        setNotice(t("register.accountCreatedCheckEmail"));
+        return;
+      }
+
+      // The account may be theirs, so try the password they just typed.
       const { error: signInError } = await supabase.auth.signInWithPassword({
         email: form.email.trim(),
         password: form.password,
       });
 
       if (signInError) {
-        // Some projects require email confirmation before login — there is
-        // no session yet, so don't pretend the user is signed in.
-        setError(t("register.accountCreatedCheckEmail"));
-        router.push("/(tabs)/profile");
+        setError(t("register.alreadyHaveAccount"));
         return;
       }
 
@@ -179,7 +199,11 @@ export function RegisterScreen() {
 
       {error ? <Text style={styles.errorText} accessibilityLiveRegion="polite">{error}</Text> : null}
 
-      <Button label={t("register.registerBtn")} onPress={handleRegister} loading={loading} />
+      {notice ? (
+        <Text style={styles.noticeText} accessibilityLiveRegion="polite">{notice}</Text>
+      ) : (
+        <Button label={t("register.registerBtn")} onPress={handleRegister} loading={loading} />
+      )}
       <Button
         label={t("register.alreadyHaveAccount")}
         variant="quiet"
@@ -212,4 +236,5 @@ const styles = StyleSheet.create({
   termsRow: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 4 },
   termsText: { flex: 1, fontFamily: fonts.body, fontSize: 15, color: colors.muted },
   errorText: { fontFamily: fonts.bold, fontSize: 14, color: colors.danger, textAlign: "center" },
+  noticeText: { fontFamily: fonts.bold, fontSize: 16, lineHeight: 23, color: colors.leaf, textAlign: "center" },
 });

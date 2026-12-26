@@ -21,6 +21,7 @@ export function Intro({ onDone }: { onDone: () => void }) {
   const [fade] = useState(() => new Animated.Value(1));
 
   useEffect(() => {
+    if (reduced === null) return;
     if (reduced) {
       drop.setValue(1);
       name.setValue(1);

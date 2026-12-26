@@ -8,18 +8,21 @@ import {
   applyReport,
   fetchBinReports,
   loadBins,
+  loadBinsLocalStorage,
   logDeposit,
   removeBinFromDatabase,
   reportBinStatus,
   subscribeToBinsRealtimeUpdates,
+  withOfficialBins,
   type BinMarker,
   type BinReport,
   type BinReportStatus,
   type RealtimeConnectionStatus,
 } from "../../lib/bins";
 import { distanceInMeters } from "../../lib/geo";
-import { useI18n } from "../../lib/i18n/I18nContext";
+import { useI18n, type TranslationKey } from "../../lib/i18n/I18nContext";
 import { clearActiveRoute, getActiveRoute } from "../../lib/route";
+import { supabase } from "../../lib/supabase";
 import type { LatLon } from "./MapCanvas.types";
 
 export type BinRoute = {
@@ -33,6 +36,10 @@ export type BinRoute = {
 const MIN_MOVE_METERS = 2;
 /** Two bins closer than this are the same bin. */
 const SAME_BIN_METERS = 3;
+/** Show the map without a location after this, e.g. while a permission prompt is open. */
+const LOCATION_WAIT_MS = 4000;
+/** Draw a straight line when the routing service takes longer than this. */
+const ROUTE_TIMEOUT_MS = 8000;
 
 async function fetchWalkingRoute(from: LatLon, to: LatLon): Promise<Omit<BinRoute, "destination">> {
   const straightLine = {
@@ -40,9 +47,13 @@ async function fetchWalkingRoute(from: LatLon, to: LatLon): Promise<Omit<BinRout
     distanceMeters: distanceInMeters(from.latitude, from.longitude, to.latitude, to.longitude),
   };
 
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), ROUTE_TIMEOUT_MS);
   try {
     const response = await fetch(
-      `https://router.project-osrm.org/route/v1/foot/${from.longitude},${from.latitude};${to.longitude},${to.latitude}?overview=full&geometries=geojson`,
+      // Not router.project-osrm.org: that one answers walking requests with car routes.
+      `https://routing.openstreetmap.de/routed-foot/route/v1/foot/${from.longitude},${from.latitude};${to.longitude},${to.latitude}?overview=full&geometries=geojson`,
+      { signal: controller.signal },
     );
     if (!response.ok) return straightLine;
 
@@ -62,6 +73,8 @@ async function fetchWalkingRoute(from: LatLon, to: LatLon): Promise<Omit<BinRout
     };
   } catch {
     return straightLine;
+  } finally {
+    clearTimeout(timeout);
   }
 }
 
@@ -82,12 +95,18 @@ export function useBinMap() {
   const routeRequest = useRef(0);
   // Mirrors `location` so that routing doesn't restart every time you move.
   const locationRef = useRef<LatLon | null>(null);
+  /** Why there is no location; null while it is still being looked up. */
+  const locationProblem = useRef<TranslationKey | null>(null);
+  const [locationAttempt, setLocationAttempt] = useState(0);
+  // Mirrors `selectedId` so that a late answer can't show up on another bin.
+  const selectedIdRef = useRef<string | null>(null);
 
   const selectedBin = bins.find((bin) => bin.id === selectedId) ?? null;
 
   useEffect(() => {
     let cancelled = false;
     let subscription: Location.LocationSubscription | null = null;
+    const waited = setTimeout(() => setLocating(false), LOCATION_WAIT_MS);
 
     const moveTo = ({ latitude, longitude }: LatLon) => {
       const previous = locationRef.current;
@@ -104,12 +123,14 @@ export function useBinMap() {
         const { status } = await Location.requestForegroundPermissionsAsync();
         if (cancelled) return;
         if (status !== "granted") {
+          locationProblem.current = "map.locationOff";
           setMessage(t("map.locationOff"));
           return;
         }
 
         const current = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
         moveTo(current.coords);
+        if (!cancelled && locationAttempt > 0) setMessage(null);
 
         const watcher = await Location.watchPositionAsync(
           { accuracy: Location.Accuracy.Balanced, timeInterval: 4000, distanceInterval: 5 },
@@ -119,7 +140,9 @@ export function useBinMap() {
         else subscription = watcher;
       } catch (err) {
         console.error("Location error:", err);
-        if (!cancelled) setMessage(t("map.couldNotReadLocation"));
+        if (cancelled) return;
+        locationProblem.current = "map.couldNotReadLocation";
+        setMessage(t("map.couldNotReadLocation"));
       } finally {
         if (!cancelled) setLocating(false);
       }
@@ -127,22 +150,43 @@ export function useBinMap() {
 
     return () => {
       cancelled = true;
+      clearTimeout(waited);
       subscription?.remove();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- mount-once: a language change must not ask for permission again
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- a language change must not ask for permission again
+  }, [locationAttempt]);
+
+  /** Says why there is no location and, if looking it up failed, tries again. */
+  const explainNoLocation = useCallback(() => {
+    setMessage(t(locationProblem.current ?? "map.locationNotAvailable"));
+    if (!locationProblem.current) return;
+    locationProblem.current = null;
+    setLocationAttempt((attempt) => attempt + 1);
+  }, [t]);
 
   useEffect(() => {
     let cancelled = false;
 
-    loadBins().then((loaded) => {
+    let isUpToDate = false;
+
+    const show = (loaded: BinMarker[]) => {
       if (cancelled) return;
       setBins(loaded);
       setBinsLoaded(true);
+    };
+    // The last known bins come first: offline, the database takes seconds to give up.
+    loadBinsLocalStorage().then((cached) => {
+      if (!isUpToDate) show(withOfficialBins(cached));
+    });
+    loadBins().then((loaded) => {
+      // Realtime may have delivered a newer list already.
+      if (!isUpToDate) show(loaded);
+      isUpToDate = true;
     });
     const unsubscribe = subscribeToBinsRealtimeUpdates(
       (updated) => {
-        if (!cancelled) setBins(updated);
+        isUpToDate = true;
+        show(updated);
       },
       (status) => {
         if (!cancelled) setConnection(status);
@@ -165,16 +209,19 @@ export function useBinMap() {
     const request = ++routeRequest.current;
     setMessage(null);
     setRoute({ destination, points: [], distanceMeters: null });
-    if (!locationRef.current) return;
+    if (!locationRef.current) {
+      if (locationProblem.current) explainNoLocation();
+      return;
+    }
 
     const walk = await fetchWalkingRoute(locationRef.current, destination);
     if (routeRequest.current === request) setRoute({ destination, ...walk });
-  }, []);
+  }, [explainNoLocation]);
 
   const routeToBestBin = useCallback(
     (exceptId?: string) => {
       if (!location) {
-        setMessage(t("map.locationNotAvailable"));
+        explainNoLocation();
         return;
       }
       const best = pickBestBin(
@@ -184,7 +231,7 @@ export function useBinMap() {
       if (best) void routeTo(best);
       else setMessage(t("map.noBinsAddOne"));
     },
-    [bins, location, routeTo, t],
+    [bins, explainNoLocation, location, routeTo, t],
   );
 
   // `binsLoaded` matters: before the first load the list is empty, which looks
@@ -221,19 +268,23 @@ export function useBinMap() {
   const select = useCallback((bin: BinMarker) => {
     setMessage(null);
     setSelectedId(bin.id);
+    selectedIdRef.current = bin.id;
     setReports(null);
-    fetchBinReports(bin.id).then(setReports);
+    fetchBinReports(bin.id).then((loaded) => {
+      if (selectedIdRef.current === bin.id) setReports(loaded);
+    });
   }, []);
 
   const deselect = useCallback(() => {
     setSelectedId(null);
+    selectedIdRef.current = null;
     setMessage(null);
   }, []);
 
   const addBin = useCallback(
     async (point: LatLon, source: "current" | "manual") => {
       if (!user) {
-        setMessage(t("map.signInToAddBins"));
+        setMessage(t(supabase ? "map.signInToAddBins" : "map.noDatabase"));
         return;
       }
       const isTaken = bins.some(
@@ -277,7 +328,7 @@ export function useBinMap() {
   const removeBin = useCallback(
     async (bin: BinMarker) => {
       if (!user) {
-        setMessage(t("map.signInToRemoveBins"));
+        setMessage(t(supabase ? "map.signInToRemoveBins" : "map.noDatabase"));
         return;
       }
       setSaving(true);
@@ -299,7 +350,7 @@ export function useBinMap() {
   const report = useCallback(
     async (bin: BinMarker, status: BinReportStatus) => {
       if (!user) {
-        setMessage(t("map.signInToReport"));
+        setMessage(t(supabase ? "map.signInToReport" : "map.noDatabase"));
         return;
       }
       setSaving(true);
@@ -311,7 +362,8 @@ export function useBinMap() {
       }
       setMessage(null);
       replaceBin(applyReport(bin, status, new Date().toISOString()));
-      setReports(await fetchBinReports(bin.id));
+      const loaded = await fetchBinReports(bin.id);
+      if (selectedIdRef.current === bin.id) setReports(loaded);
     },
     [t, user],
   );
@@ -320,7 +372,7 @@ export function useBinMap() {
   const deposit = useCallback(
     async (bin: BinMarker, items: number): Promise<boolean> => {
       if (!user) {
-        setMessage(t("map.signInToReport"));
+        setMessage(t(supabase ? "map.signInToReport" : "map.noDatabase"));
         return false;
       }
       setSaving(true);
@@ -344,6 +396,7 @@ export function useBinMap() {
     connection,
     deposit,
     deselect,
+    explainNoLocation,
     loading: locating || !binsLoaded,
     location,
     message,

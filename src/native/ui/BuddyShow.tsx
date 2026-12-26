@@ -52,7 +52,7 @@ export function BuddyShow({ size }: { size: number }) {
   const [itemIndex, setItemIndex] = useState(0);
 
   useEffect(() => {
-    if (reduced) return;
+    if (reduced !== false) return;
     let running = true;
 
     const play = (index: number) => {
@@ -76,7 +76,7 @@ export function BuddyShow({ size }: { size: number }) {
     };
   }, [reduced, toss]);
 
-  if (reduced) return <BinBuddy size={size} />;
+  if (reduced !== false) return <BinBuddy size={size} />;
 
   const item = ITEMS[itemIndex];
   const itemSize = size * 0.26;

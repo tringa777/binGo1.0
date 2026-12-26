@@ -164,8 +164,12 @@ export function createClassifier(model) {
 /** Loads a photo in the browser and squeezes it to 224x224, as in training. */
 export async function readPixels(url) {
   const image = new Image();
-  image.src = url;
-  await image.decode();
+  // Not image.decode(): it can wait for a screen update, and the phone's page is never drawn.
+  await new Promise((resolve, reject) => {
+    image.onload = resolve;
+    image.onerror = () => reject(new Error("The photo could not be opened"));
+    image.src = url;
+  });
   let width = image.naturalWidth;
   let height = image.naturalHeight;
   let source = image;

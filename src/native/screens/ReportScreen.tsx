@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Alert, Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import * as Location from "expo-location";
@@ -20,15 +20,23 @@ import { Hills } from "../ui/Hills";
 
 /** The classifier works at 224 px, so a smaller file costs no accuracy. */
 const PHOTO_QUALITY = 0.5;
+/** After this the user can pick the kind themselves; a late guess still shows up. */
+const SLOW_GUESS_MS = 10_000;
+/** Finding a position can take for ever indoors, and the map works without one. */
+const ROUTE_WAIT_MS = 6000;
+
+const NO_GUESS: Classification = { category: null, confidence: 0, isConfident: false };
 
 /** Leaves the closest bin with room for the map screen to pick up. */
 async function planRouteToBin(): Promise<void> {
   const { status } = await Location.requestForegroundPermissionsAsync();
   if (status !== "granted") return;
-  const [bins, position] = await Promise.all([
-    loadBins(),
-    Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }),
+  const found = await Promise.race([
+    Promise.all([loadBins(), Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced })]),
+    new Promise<null>((resolve) => setTimeout(() => resolve(null), ROUTE_WAIT_MS)),
   ]);
+  if (!found) return;
+  const [bins, position] = found;
   const destination = pickBestBin(bins, position.coords);
   if (destination) await setActiveRoute({ destination, createdAt: Date.now() });
 }
@@ -44,6 +52,8 @@ export function ReportScreen() {
   const [category, setCategory] = useState<TrashCategory | null>(null);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [cameraBlocked, setCameraBlocked] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
   const cameraRef = useRef<CameraView | null>(null);
   // Bumped whenever the user moves on, so a late answer can't show up on the next photo.
   const attempt = useRef(0);
@@ -61,15 +71,15 @@ export function ReportScreen() {
     setGuess(null);
     setCategory(null);
     setFailed(false);
+    setSaveFailed(false);
     setBusy(false);
   };
 
   const openCamera = async () => {
-    const { granted } = await requestPermission();
-    if (!granted) {
-      Alert.alert(t("report.permissionDenied"), t("report.cameraPermissionRequired"));
-      return;
-    }
+    // Shown on the screen, because Alert.alert() does nothing on react-native-web.
+    const { granted } = await requestPermission().catch(() => ({ granted: false }));
+    setCameraBlocked(!granted);
+    if (!granted) return;
     reset();
     setCameraOpen(true);
   };
@@ -79,36 +89,54 @@ export function ReportScreen() {
     const current = ++attempt.current;
     setBusy(true);
     setFailed(false);
+    let slowTimer: ReturnType<typeof setTimeout> | undefined;
+    let isSlow = false;
     try {
       const photo = await cameraRef.current.takePictureAsync({ quality: PHOTO_QUALITY, base64: true });
       if (attempt.current !== current) return;
       setPhotoUri(photo.uri);
+      slowTimer = setTimeout(() => {
+        if (attempt.current !== current) return;
+        isSlow = true;
+        setGuess(NO_GUESS);
+        setBusy(false);
+      }, SLOW_GUESS_MS);
 
       const dataUrl = photo.base64?.startsWith("data:") ? photo.base64 : `data:image/jpeg;base64,${photo.base64}`;
       const result = await classifyTrashPhotoWithModel(photo.uri, dataUrl);
       if (attempt.current !== current) return;
       setGuess(result);
-      setCategory(result.category);
+      // Whatever the user picked while waiting stays.
+      setCategory((picked) => picked ?? result.category);
     } catch (err) {
       console.error("Capture failed:", err);
-      if (attempt.current !== current) return;
+      if (attempt.current !== current || isSlow) return;
       setPhotoUri(null);
       setFailed(true);
+    } finally {
+      clearTimeout(slowTimer);
     }
-    setBusy(false);
+    // Once slow, `busy` belongs to the save the user may have started.
+    if (!isSlow) setBusy(false);
   };
 
   const confirm = async () => {
     if (!photoUri || !category || !guess || busy) return;
     const current = attempt.current;
     setBusy(true);
+    setSaveFailed(false);
     try {
       const confidence = category === guess.category ? guess.confidence : 1;
       await saveCaptureRecord(photoUri, category, confidence, userKey);
-      await planRouteToBin().catch((err) => console.warn("No route planned:", err));
     } catch (err) {
+      // Nothing was stored, so stay here with the photo and let them try again.
       console.error("Saving the capture failed:", err);
+      if (attempt.current !== current) return;
+      setSaveFailed(true);
+      setBusy(false);
+      return;
     }
+    await planRouteToBin().catch((err) => console.warn("No route planned:", err));
     if (attempt.current !== current) return;
     reset();
     setCameraOpen(false);
@@ -127,7 +155,17 @@ export function ReportScreen() {
         {photoUri ? (
           <Image source={{ uri: photoUri }} style={StyleSheet.absoluteFill} resizeMode="cover" />
         ) : (
-          <CameraView style={StyleSheet.absoluteFill} ref={cameraRef} facing="back" />
+          <CameraView
+            style={StyleSheet.absoluteFill}
+            ref={cameraRef}
+            facing="back"
+            onMountError={({ message }) => {
+              console.error("Camera failed to start:", message);
+              reset();
+              setCameraOpen(false);
+              setCameraBlocked(true);
+            }}
+          />
         )}
 
         <Pressable
@@ -189,6 +227,11 @@ export function ReportScreen() {
                     />
                   ))}
                 </View>
+                {saveFailed && (
+                  <Text style={styles.problem} accessibilityRole="alert">
+                    {t("report.couldNotSave")}
+                  </Text>
+                )}
                 <Button
                   label={t("report.confirm")}
                   icon="navigate"
@@ -218,6 +261,11 @@ export function ReportScreen() {
           <BinBuddy size={150} />
         </View>
         <Button label={t("report.openCamera")} icon="camera" onPress={openCamera} />
+        {cameraBlocked && (
+          <Text style={styles.problem} accessibilityRole="alert">
+            {t("report.cameraUnavailable")}
+          </Text>
+        )}
 
         <View style={styles.card}>
           <Text style={text.heading}>{t("report.kindsTitle")}</Text>
@@ -251,6 +299,7 @@ export function ReportScreen() {
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   faded: { opacity: 0.5 },
+  problem: { ...text.strong, color: colors.coralInk, textAlign: "center" },
   safe: { flex: 1, backgroundColor: colors.paper },
   content: { padding: 20, paddingBottom: 40, gap: 16, width: "100%", maxWidth: 640, alignSelf: "center" },
   scene: {

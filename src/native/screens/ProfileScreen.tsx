@@ -19,6 +19,7 @@ import {
   getSupabaseConfigIssue,
   supabase,
 } from "../../lib/supabase";
+import { authErrorText } from "../../lib/authErrors";
 import { useAuth } from "../../lib/AuthContext";
 import { fetchUserEcoXpFromDb, getCaptureStats } from "../../lib/trashStats";
 import { colors, fonts, shadow } from "../theme";
@@ -101,12 +102,6 @@ export function ProfileScreen() {
       return;
     }
 
-    const reachabilityIssue = await checkSupabaseReachable();
-    if (reachabilityIssue) {
-      setAuthMessage(reachabilityIssue);
-      return;
-    }
-
     if (!supabase) {
       setAuthMessage(t("register.supabaseNotConfiguredFull"));
       return;
@@ -114,17 +109,24 @@ export function ProfileScreen() {
 
     setLoading(true);
     try {
+      const reachabilityIssue = await checkSupabaseReachable();
+      if (reachabilityIssue) {
+        console.warn(reachabilityIssue);
+        setAuthMessage(t("register.cannotReachSupabase"));
+        return;
+      }
+
       const { error } = await supabase.auth.signInWithPassword({
         email: email.trim(),
         password,
       });
 
       if (error) {
-        setAuthMessage(error.message);
-        setNeedsEmailConfirmation(
+        const unconfirmed =
           error.code === "email_not_confirmed" ||
-            error.message.toLowerCase().includes("email not confirmed"),
-        );
+          error.message.toLowerCase().includes("email not confirmed");
+        setAuthMessage(unconfirmed ? t("register.accountCreatedCheckEmail") : t(authErrorText(error) ?? "profile.loginFailed"));
+        setNeedsEmailConfirmation(unconfirmed);
         return;
       }
 
@@ -148,10 +150,11 @@ export function ProfileScreen() {
       const { error } = await supabase.auth.resend({
         type: "signup",
         email: email.trim(),
+        options: { emailRedirectTo: Linking.createURL("profile") },
       });
 
       setResendStatus(
-        error ? error.message : t("profile.confirmationEmailSent"),
+        t(error ? (authErrorText(error) ?? "profile.couldNotResendConfirmation") : "profile.confirmationEmailSent"),
       );
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
@@ -180,9 +183,7 @@ export function ProfileScreen() {
       });
 
       setForgotPasswordStatus(
-        error
-          ? error.message
-          : t("profile.resetEmailSentGeneric"),
+        t(error ? (authErrorText(error) ?? "profile.couldNotSendResetEmail") : "profile.resetEmailSentGeneric"),
       );
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
@@ -223,7 +224,8 @@ export function ProfileScreen() {
       if (error) {
         setPasteCodeError(
           error.message.toLowerCase().includes("expired") ||
-            error.message.toLowerCase().includes("invalid")
+            error.message.toLowerCase().includes("invalid") ||
+            error.code === "pkce_code_verifier_not_found"
             ? t("profile.codeInvalidOrExpired")
             : error.message,
         );
@@ -273,7 +275,11 @@ export function ProfileScreen() {
       setNewPassword("");
       setConfirmNewPassword("");
       setTimeout(() => {
+        // Back to a clean login form for the next sign-out.
         setCodeVerified(false);
+        setNewPasswordSuccess(false);
+        setForgotPasswordMode(false);
+        setForgotPasswordStatus(null);
         router.replace("/(tabs)/home");
       }, 1200);
     } catch (err) {
@@ -339,8 +345,9 @@ export function ProfileScreen() {
   }, [pulse]);
 
   const totalEcoXp = useMemo(
-    () => ecoXp ?? stats?.totalPoints ?? 0,
-    [ecoXp, stats?.totalPoints],
+    // Guests have no leaderboard row, so their XP is what this device recorded.
+    () => (user ? ecoXp : (stats?.totalPoints ?? 0)),
+    [user, ecoXp, stats?.totalPoints],
   );
   const level = useMemo(
     () => Math.floor(totalEcoXp / XP_PER_LEVEL) + 1,
@@ -875,7 +882,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  avatarText: { color: colors.white, fontFamily: fonts.display, fontSize: 24 },
+  avatarText: { color: colors.ink, fontFamily: fonts.display, fontSize: 24 },
   usernameLabel: { fontFamily: fonts.body, fontSize: 13, color: colors.muted, marginBottom: 2 },
   username: { fontSize: 18, fontFamily: fonts.display, color: colors.ink },
   userEmail: { fontFamily: fonts.body, fontSize: 13, color: colors.muted, marginTop: 2 },

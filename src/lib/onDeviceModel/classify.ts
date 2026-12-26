@@ -3,19 +3,19 @@ import type { Prediction } from "./types";
 /** Slow phones need a few seconds, more for the first photo. */
 const TIMEOUT_MS = 20000;
 
-type Waiting = { resolve: (prediction: Prediction) => void; reject: (error: Error) => void };
+type Waiting = { script: string; resolve: (prediction: Prediction) => void; reject: (error: Error) => void };
 
 const waiting = new Map<number, Waiting>();
 let lastId = 0;
 let runInPage: ((script: string) => void) | null = null;
-let queued: string[] = [];
 
-/** Called by ClassifierHost once its page is ready, and with null when it goes away. */
+/**
+ * Called by ClassifierHost once its page is ready, and with null when it goes away.
+ * A new page gets every photo still waiting, including any its predecessor died with.
+ */
 export function connectPage(run: ((script: string) => void) | null): void {
   runInPage = run;
-  if (!run) return;
-  queued.forEach(run);
-  queued = [];
+  if (run) waiting.forEach(({ script }) => run(script));
 }
 
 /** Called by ClassifierHost with each answer from the page. */
@@ -38,6 +38,7 @@ export function classifyOnDevice(photoUrl: string): Promise<Prediction> {
       TIMEOUT_MS,
     );
     waiting.set(id, {
+      script,
       resolve: (prediction) => {
         clearTimeout(timeout);
         resolve(prediction);
@@ -47,7 +48,6 @@ export function classifyOnDevice(photoUrl: string): Promise<Prediction> {
         reject(error);
       },
     });
-    if (runInPage) runInPage(script);
-    else queued.push(script);
+    runInPage?.(script);
   });
 }

@@ -1,9 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { applyReport, loadBins, OFFICIAL_BINS, removeBinFromDatabase, withOfficialBins } from "../bins";
+import {
+  applyReport,
+  loadBins,
+  OFFICIAL_BINS,
+  removeBinFromDatabase,
+  subscribeToBinsRealtimeUpdates,
+  withOfficialBins,
+} from "../bins";
 import { clearMockAsyncStorage } from "./setup";
 
-const mocks = vi.hoisted(() => ({ from: vi.fn(), select: vi.fn() }));
-vi.mock("../supabase", () => ({ supabase: { from: mocks.from } }));
+const mocks = vi.hoisted(() => ({ from: vi.fn(), select: vi.fn(), channel: vi.fn(), removeChannel: vi.fn() }));
+vi.mock("../supabase", () => ({ supabase: mocks }));
 
 const legacyRow = {
   id: "bin-1",
@@ -62,6 +69,56 @@ describe("loadBins", () => {
     await loadBins();
     mocks.select.mockRejectedValueOnce(new Error("offline"));
     expect((await loadBins())[0].id).toBe("bin-1");
+  });
+});
+
+describe("subscribeToBinsRealtimeUpdates", () => {
+  function subscribe() {
+    let change = () => {};
+    let setStatus: (status: string) => void = () => {};
+    const channel = {
+      on: vi.fn((_type, _filter, callback) => ((change = callback), channel)),
+      subscribe: vi.fn((callback) => ((setStatus = callback), channel)),
+    };
+    mocks.channel.mockReturnValue(channel);
+    const onUpdate = vi.fn();
+    const unsubscribe = subscribeToBinsRealtimeUpdates(onUpdate);
+    return { onUpdate, unsubscribe, change: () => change(), setStatus: (status: string) => setStatus(status) };
+  }
+  const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  it("catches up on what changed while it was connecting", async () => {
+    mocks.select.mockResolvedValue({ data: [legacyRow], error: null });
+    const { onUpdate, setStatus, unsubscribe } = subscribe();
+    setStatus("SUBSCRIBED");
+    await flush();
+    expect(onUpdate.mock.calls[0][0][0].id).toBe("bin-1");
+    unsubscribe?.();
+  });
+
+  it("keeps what is on screen when reloading fails", async () => {
+    mocks.select.mockRejectedValue(new Error("offline"));
+    const { change, onUpdate, unsubscribe } = subscribe();
+    change();
+    await flush();
+    expect(onUpdate).not.toHaveBeenCalled();
+    unsubscribe?.();
+  });
+
+  it("ignores a slow answer that a newer one has overtaken", async () => {
+    let answerFirst: (value: unknown) => void = () => {};
+    mocks.select
+      .mockReturnValueOnce(new Promise((resolve) => (answerFirst = resolve)))
+      .mockResolvedValueOnce({ data: [{ ...legacyRow, current_status: null }], error: null });
+    const { change, onUpdate, unsubscribe } = subscribe();
+    change();
+    change();
+    await flush();
+    answerFirst({ data: [legacyRow], error: null });
+    await flush();
+    expect(onUpdate).toHaveBeenCalledTimes(1);
+    expect(onUpdate.mock.calls[0][0][0].currentStatus).toBeNull();
+    unsubscribe?.();
   });
 });
 

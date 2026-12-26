@@ -82,7 +82,10 @@ export const MapCanvas = forwardRef<MapCanvasHandle, MapCanvasProps>(function Ma
       ref={mapRef}
       style={StyleSheet.absoluteFill}
       initialRegion={{ ...initialCenter, ...ZOOM }}
-      onPress={(event) => onPickPoint?.(event.nativeEvent.coordinate)}
+      onPress={({ nativeEvent }) => {
+        // Tapping a pin is reported here too.
+        if (nativeEvent.action !== "marker-press") onPickPoint?.(nativeEvent.coordinate);
+      }}
       showsUserLocation={location !== null}
       showsMyLocationButton={false}
       toolbarEnabled={false}

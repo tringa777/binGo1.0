@@ -32,6 +32,7 @@ export function CategoryChip({ category, selected = false, onPress }: CategoryCh
       onPress={onPress}
       style={chipStyle}
       accessibilityRole="radio"
+      accessibilityLabel={t(`categories.${category}`)}
       accessibilityState={{ checked: selected }}
     >
       {content}

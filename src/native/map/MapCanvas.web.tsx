@@ -1,4 +1,4 @@
-import { forwardRef, useImperativeHandle, useRef } from "react";
+import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
 import L from "leaflet";
 import { MapContainer, Marker, Polyline, TileLayer, useMapEvents } from "react-leaflet";
 import "leaflet/dist/leaflet.css";
@@ -53,9 +53,17 @@ function binIcon(level: FillLevel, damaged: boolean, selected: boolean): L.DivIc
 const toPair = (point: LatLon): [number, number] => [point.latitude, point.longitude];
 
 function PickPoint({ onPick }: { onPick: (point: LatLon) => void }) {
-  useMapEvents({
+  const map = useMapEvents({
     click: (event) => onPick({ latitude: event.latlng.lat, longitude: event.latlng.lng }),
   });
+  // MapContainer only reads its style once, so the cursor is set here.
+  useEffect(() => {
+    const { style } = map.getContainer();
+    style.cursor = "crosshair";
+    return () => {
+      style.cursor = "";
+    };
+  }, [map]);
   return null;
 }
 
@@ -81,7 +89,7 @@ export const MapCanvas = forwardRef<MapCanvasHandle, MapCanvasProps>(function Ma
       zoom={ZOOM}
       zoomControl={false}
       // zIndex 0 keeps Leaflet's own layers underneath the floating controls.
-      style={{ position: "absolute", inset: 0, zIndex: 0, cursor: onPickPoint ? "crosshair" : undefined }}
+      style={{ position: "absolute", inset: 0, zIndex: 0 }}
     >
       <TileLayer {...TILES} />
       {onPickPoint ? <PickPoint onPick={onPickPoint} /> : null}
@@ -94,7 +102,8 @@ export const MapCanvas = forwardRef<MapCanvasHandle, MapCanvasProps>(function Ma
       {location ? <Marker position={toPair(location)} icon={userIcon} interactive={false} /> : null}
       {bins.map((bin) => (
         <Marker
-          key={bin.id}
+          // Leaflet only reads title and alt once, so a new description needs a new marker.
+          key={`${bin.id}:${describeBin(bin)}`}
           position={toPair(bin)}
           icon={binIcon(getFillLevel(bin), bin.currentStatus === "damaged", bin.id === selectedId)}
           title={describeBin(bin)}

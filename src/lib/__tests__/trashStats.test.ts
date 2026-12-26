@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { clearMockAsyncStorage } from "./setup";
 
 const mocks = vi.hoisted(() => ({
@@ -19,6 +19,7 @@ function makeQueryBuilder(result: { data: any; error: any }) {
   const builder: any = {
     select: vi.fn(() => builder),
     eq: vi.fn(() => builder),
+    gt: vi.fn(() => builder),
     order: vi.fn(() => builder),
     limit: vi.fn(() => builder),
     maybeSingle: vi.fn(() => Promise.resolve(result)),
@@ -26,6 +27,29 @@ function makeQueryBuilder(result: { data: any; error: any }) {
     then: (resolve: any, reject: any) => Promise.resolve(result).then(resolve, reject),
   };
   return builder;
+}
+
+/** Enough of a server to check what reaches it, and to take it offline. */
+function fakeServer() {
+  const server = { online: true, xp: 0, rows: new Map<string, any>() };
+  const offline = { data: null, error: { message: "Failed to fetch" } };
+  mocks.rpc.mockImplementation(async (_name: string, args: any) => {
+    if (!server.online) return offline;
+    server.xp += args.p_amount;
+    return { data: server.xp, error: null };
+  });
+  mocks.from.mockImplementation((table: string) => {
+    if (!server.online) return { ...makeQueryBuilder(offline), upsert: async () => offline };
+    if (table === "leaderboard_scores") return makeQueryBuilder({ data: { total_points: server.xp }, error: null });
+    return {
+      ...makeQueryBuilder({ data: [...server.rows.values()], error: null }),
+      upsert: async (rows: any[]) => {
+        for (const row of rows) if (!server.rows.has(row.id)) server.rows.set(row.id, row);
+        return { error: null };
+      },
+    };
+  });
+  return server;
 }
 
 const SESSION_USER = {
@@ -82,21 +106,8 @@ describe("awardMissionXp", () => {
 });
 
 describe("fetchUserEcoXpFromDb", () => {
-  it("prefers the display_exp view when it has a positive value", async () => {
-    mocks.from.mockImplementation((table: string) => {
-      if (table === "display_exp") return makeQueryBuilder({ data: { ecoxp: 450 }, error: null });
-      return makeQueryBuilder({ data: { total_points: 999 }, error: null });
-    });
-
-    const { fetchUserEcoXpFromDb } = await import("../trashStats");
-    expect(await fetchUserEcoXpFromDb("user-1")).toBe(450);
-  });
-
-  it("falls back to leaderboard_scores when display_exp has no data yet", async () => {
-    mocks.from.mockImplementation((table: string) => {
-      if (table === "display_exp") return makeQueryBuilder({ data: { ecoxp: 0 }, error: null });
-      return makeQueryBuilder({ data: { total_points: 777 }, error: null });
-    });
+  it("returns the server's total", async () => {
+    mocks.from.mockReturnValue(makeQueryBuilder({ data: { total_points: 777 }, error: null }));
 
     const { fetchUserEcoXpFromDb } = await import("../trashStats");
     expect(await fetchUserEcoXpFromDb("user-1")).toBe(777);
@@ -104,34 +115,122 @@ describe("fetchUserEcoXpFromDb", () => {
 });
 
 describe("getGlobalLeaderboard", () => {
-  it("merges real users with NPC players and sorts by score descending", async () => {
+  it("ranks the players the server returns, and nobody else", async () => {
     mocks.from.mockReturnValue(
       makeQueryBuilder({
         data: [
-          { display_name: "RealUser", total_points: 5000 },
-          { display_name: "AnotherUser", total_points: 100 },
+          { display_name: "Arta", total_points: 500 },
+          { display_name: "Blerim", total_points: 100 },
         ],
         error: null,
       }),
     );
 
     const { getGlobalLeaderboard } = await import("../trashStats");
-    const board = await getGlobalLeaderboard(10);
-
-    const scores = board.map((e) => e.score);
-    expect(scores).toEqual([...scores].sort((a, b) => b - a));
-    expect(board.some((e) => e.name === "RealUser")).toBe(true);
-    // NPC benchmark players should still be present in the merged list.
-    expect(board.some((e) => e.name === "Erina")).toBe(true);
+    expect(await getGlobalLeaderboard(10)).toEqual([
+      { rank: 1, name: "Arta", score: 500 },
+      { rank: 2, name: "Blerim", score: 100 },
+    ]);
   });
 
-  it("falls back to NPC-only ranking when the query errors", async () => {
-    mocks.from.mockReturnValue(makeQueryBuilder({ data: null, error: { message: "boom" } }));
+  it("fails when the scores can't be loaded, so the screen can say so", async () => {
+    mocks.from.mockReturnValue(makeQueryBuilder({ data: null, error: new Error("boom") }));
 
     const { getGlobalLeaderboard } = await import("../trashStats");
-    const board = await getGlobalLeaderboard(10);
+    await expect(getGlobalLeaderboard(10)).rejects.toThrow("boom");
+  });
+});
 
-    expect(board.length).toBeGreaterThan(0);
-    expect(board.every((e) => ["Erina", "Art", "Kenan"].includes(e.name))).toBe(true);
+describe("captures", () => {
+  const load = async (userKey = "user-1") => {
+    const { fetchUserEcoXpFromDb, getCaptureStats } = await import("../trashStats");
+    const xp = userKey === "guest" ? undefined : await fetchUserEcoXpFromDb(userKey);
+    return getCaptureStats(userKey, xp);
+  };
+
+  it("keeps offline captures and sends each of them once when back online", async () => {
+    mocks.getSession.mockResolvedValue(SESSION_USER);
+    const server = fakeServer();
+    const { saveCaptureRecord } = await import("../trashStats");
+
+    await saveCaptureRecord("file://1", "plastic", 0.9, "user-1");
+    expect(await load()).toMatchObject({ total: 1, totalPoints: 100 });
+
+    server.online = false;
+    await saveCaptureRecord("file://2", "glass", 0.8, "user-1");
+    expect(await load()).toMatchObject({ total: 2, totalPoints: 200, todayCount: 2 });
+    expect(server.xp).toBe(100);
+
+    server.online = true;
+    await saveCaptureRecord("file://3", "ewaste", 1, "user-1");
+    expect(await load()).toMatchObject({ total: 3, totalPoints: 300 });
+    await load();
+    expect(server.xp).toBe(300);
+    expect(server.rows.size).toBe(3);
+  });
+
+  it("moves guest captures and mission XP into the account once", async () => {
+    mocks.getSession.mockResolvedValue(NO_SESSION);
+    const server = fakeServer();
+    const { saveCaptureRecord, awardMissionXp } = await import("../trashStats");
+    await saveCaptureRecord("file://1", "paper", 0.9, "guest");
+    await awardMissionXp(120, "guest");
+    expect(await load("guest")).toMatchObject({ total: 1, totalPoints: 220 });
+    expect(server.xp).toBe(0);
+
+    mocks.getSession.mockResolvedValue(SESSION_USER);
+    expect(await load()).toMatchObject({ total: 1, totalPoints: 220 });
+    await load();
+    expect(server.xp).toBe(220);
+    expect(server.rows.size).toBe(1);
+
+    mocks.getSession.mockResolvedValue(NO_SESSION);
+    expect(await load("guest")).toMatchObject({ total: 0, totalPoints: 0 });
+  });
+
+  it("never sends a browser photo to the database, and stores only the newest", async () => {
+    mocks.getSession.mockResolvedValue(SESSION_USER);
+    const server = fakeServer();
+    const { saveCaptureRecord } = await import("../trashStats");
+    for (let i = 0; i < 5; i++) await saveCaptureRecord("data:image/jpeg;base64,AAAA", "metal", 1, "user-1");
+
+    const stats = await load();
+    expect(stats.total).toBe(5);
+    expect(stats.recentPhotos).toHaveLength(3);
+    expect([...server.rows.values()].every((row) => row.photo_uri === null)).toBe(true);
+  });
+
+  it("tells the caller when the device can't store the capture", async () => {
+    mocks.getSession.mockResolvedValue(NO_SESSION);
+    const { default: AsyncStorage } = await import("@react-native-async-storage/async-storage");
+    vi.mocked(AsyncStorage.setItem).mockRejectedValueOnce(new Error("full")).mockRejectedValueOnce(new Error("full"));
+    const { saveCaptureRecord } = await import("../trashStats");
+    await expect(saveCaptureRecord("file://1", "paper", 1, "guest")).rejects.toThrow("full");
+  });
+});
+
+describe("weeks and streaks", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("counts Monday to Sunday, and keeps a streak alive until the day is over", async () => {
+    mocks.getSession.mockResolvedValue(NO_SESSION);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const { saveCaptureRecord, getCaptureStats } = await import("../trashStats");
+
+    vi.setSystemTime(new Date(2026, 11, 25, 12)); // Friday
+    await saveCaptureRecord("file://1", "paper", 1, "guest");
+    vi.setSystemTime(new Date(2026, 11, 26, 12));
+    await saveCaptureRecord("file://2", "paper", 1, "guest");
+
+    vi.setSystemTime(new Date(2026, 11, 27, 12)); // Sunday, nothing scanned yet
+    expect(await getCaptureStats("guest")).toMatchObject({ weekCount: 2, todayCount: 0, streak: 2 });
+    await saveCaptureRecord("file://3", "paper", 1, "guest");
+
+    vi.setSystemTime(new Date(2026, 11, 28, 12)); // Monday
+    expect(await getCaptureStats("guest")).toMatchObject({ weekCount: 0, streak: 3 });
+    vi.setSystemTime(new Date(2026, 11, 29, 12));
+    expect(await getCaptureStats("guest")).toMatchObject({ streak: 0 });
   });
 });

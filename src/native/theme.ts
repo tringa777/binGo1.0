@@ -11,10 +11,10 @@ export const colors = {
   line: "#EADFC6",
   ink: "#17352A",
   muted: "#54685D",
-  placeholder: "#6F7F75",
+  placeholder: "#5A6B61",
 
   forest: "#1C4B38",
-  leaf: "#1F7A4D",
+  leaf: "#1C7247",
   leafBright: "#57B26A",
   leafSoft: "#DFF0DC",
 

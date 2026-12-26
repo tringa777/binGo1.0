@@ -1,4 +1,4 @@
-import { useCallback, useState, useEffect, useMemo } from "react";
+import { useCallback, useState, useMemo, useRef } from "react";
 import { View, Text, TouchableOpacity, StyleSheet, ScrollView, ActivityIndicator, Modal } from "react-native";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
@@ -50,7 +50,8 @@ export function MissionsScreen() {
 
   const [showDailyModal, setShowDailyModal] = useState(false);
   const [showWeeklyModal, setShowWeeklyModal] = useState(false);
-  const [lastLeaderboardRefresh, setLastLeaderboardRefresh] = useState<number>(0);
+  const claimInFlight = useRef(false);
+  const [claimFailedId, setClaimFailedId] = useState<string | null>(null);
   const [leaderboardError, setLeaderboardError] = useState<string | null>(null);
 
   const loadMissions = useCallback(async () => {
@@ -93,17 +94,7 @@ export function MissionsScreen() {
     }
   }, [statsUserKey, user]);
 
-  const shouldRefreshLeaderboard = useCallback((): boolean => {
-    const now = Date.now();
-    const timeSinceLastRefresh = now - lastLeaderboardRefresh;
-    // Refresh if never refreshed or if 24 hours have passed (86400000 ms)
-    return lastLeaderboardRefresh === 0 || timeSinceLastRefresh >= 86400000;
-  }, [lastLeaderboardRefresh]);
-
   const loadLeaderboard = useCallback(async () => {
-    if (!shouldRefreshLeaderboard()) return;
-
-    setLoadingLeaderboard(true);
     setLeaderboardError(null);
 
     // Check config quickly
@@ -130,46 +121,21 @@ export function MissionsScreen() {
     try {
       const rows = await getGlobalLeaderboard(3);
       setLeaderboard(rows);
-      setLastLeaderboardRefresh(Date.now());
     } catch (error) {
       console.error("Error loading leaderboard:", error);
-      setLeaderboardError(error instanceof Error ? error.message : t("missions.unknownLeaderboardError"));
+      setLeaderboardError(t("missions.unknownLeaderboardError"));
     } finally {
       setLoadingLeaderboard(false);
     }
-  }, [shouldRefreshLeaderboard, t]);
-
-  /** Unconditional leaderboard fetch — used after mission claims to bypass the 24h cache. */
-  const forceRefreshLeaderboard = useCallback(async () => {
-    setLoadingLeaderboard(true);
-    setLeaderboardError(null);
-    try {
-      const rows = await getGlobalLeaderboard(3);
-      setLeaderboard(rows);
-      setLastLeaderboardRefresh(Date.now());
-    } catch (error) {
-      console.error("Error refreshing leaderboard:", error);
-    } finally {
-      setLoadingLeaderboard(false);
-    }
-  }, []);
+  }, [t]);
 
   useFocusEffect(
     useCallback(() => {
       loadMissions();
-      loadMissionStats();
-      loadLeaderboard();
+      // Loading the stats sends any XP still waiting, so the scores come after.
+      loadMissionStats().then(loadLeaderboard);
     }, [loadMissions, loadMissionStats, loadLeaderboard])
   );
-
-  // Set up daily leaderboard refresh timer
-  useEffect(() => {
-    const dailyRefreshInterval = setInterval(() => {
-      setLastLeaderboardRefresh(0); // Force refresh on next load
-    }, 86400000); // 24 hours
-
-    return () => clearInterval(dailyRefreshInterval);
-  }, []);
 
   const missionProgressContext = useMemo(
     () => ({
@@ -232,13 +198,19 @@ export function MissionsScreen() {
                 : t("missions.keepReporting")}
             </Text>
 
+            {claimFailedId === mission.id && !claimed ? (
+              <Text style={styles.claimError} accessibilityRole="alert">{t("register.cannotReachSupabase")}</Text>
+            ) : null}
+
             {progress.completed && !claimed ? (
               <TouchableOpacity
                 style={[styles.claimButton, claimingMissionId === mission.id && styles.claimButtonDisabled]}
                 onPress={async () => {
-                  if (claimingMissionId === mission.id) return;
+                  if (claimInFlight.current) return;
 
+                  claimInFlight.current = true;
                   setClaimingMissionId(mission.id);
+                  setClaimFailedId(null);
                   try {
                     if (user) {
                       // Server-authoritative: atomic claim+award, deduped
@@ -246,17 +218,19 @@ export function MissionsScreen() {
                       const result = await claimMissionRemote(category, mission, displayName, statsUserKey);
                       if (result.status === "error") {
                         console.error("Error claiming mission reward:", result.message);
+                        setClaimFailedId(mission.id);
                       }
                     } else {
                       // Guest: no server identity to claim against — local-only bookkeeping.
                       await claimMissionReward(category, mission.id, statsUserKey);
                       await awardMissionXp(mission.rewardXP, statsUserKey);
                     }
-                    // Force-refresh leaderboard immediately so updated score is reflected
-                    await Promise.all([loadMissions(), loadMissionStats(), forceRefreshLeaderboard()]);
+                    await Promise.all([loadMissions(), loadMissionStats(), loadLeaderboard()]);
                   } catch (error) {
                     console.error("Error claiming mission reward:", error);
+                    setClaimFailedId(mission.id);
                   } finally {
+                    claimInFlight.current = false;
                     setClaimingMissionId(null);
                   }
                 }}
@@ -271,7 +245,7 @@ export function MissionsScreen() {
         </View>
       );
     },
-    [claimingMissionId, displayName, forceRefreshLeaderboard, isClaimed, loadMissionStats, loadMissions, missionProgressContext, statsUserKey, user, t]
+    [claimFailedId, claimingMissionId, displayName, loadLeaderboard, isClaimed, loadMissionStats, loadMissions, missionProgressContext, statsUserKey, user, t]
   );
 
   return (
@@ -347,7 +321,7 @@ export function MissionsScreen() {
             </View>
           ) : leaderboardError ? (
             <View style={styles.leaderboardStateRow}>
-              <Text style={[styles.leaderboardStateText, { color: "#b91c1c" }]}>{leaderboardError}</Text>
+              <Text style={[styles.leaderboardStateText, { color: colors.danger }]}>{leaderboardError}</Text>
             </View>
           ) : leaderboard.length === 0 ? (
             <View style={styles.leaderboardStateRow}>
@@ -456,6 +430,7 @@ const styles = StyleSheet.create({
   progressDone: { color: colors.leaf },
   progressFooterRow: { marginTop: 10, gap: 8 },
   progressHint: { color: colors.muted, fontFamily: fonts.body, fontSize: 13, lineHeight: 18 },
+  claimError: { color: colors.coralInk, fontFamily: fonts.bold, fontSize: 13 },
   claimButton: { alignSelf: "flex-start", backgroundColor: colors.leaf, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 999 },
   claimButtonDisabled: { opacity: 0.65 },
   claimButtonText: { color: colors.white, fontSize: 13, fontFamily: fonts.bold },

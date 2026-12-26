@@ -9,8 +9,7 @@ import {
   ActivityIndicator,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import * as Linking from "expo-linking";
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { supabase } from "../../lib/supabase";
 import { colors, fonts } from "../theme";
 import { Wordmark } from "../ui/Wordmark";
@@ -27,68 +26,63 @@ type Stage = "verifying" | "ready" | "invalid";
  */
 export function ResetPasswordScreen() {
   const { t } = useI18n();
+  const { code, error_code: errorCode } = useLocalSearchParams<{ code?: string; error_code?: string }>();
   const [stage, setStage] = useState<Stage>("verifying");
   const [error, setError] = useState<string | null>(null);
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [success, setSuccess] = useState(false);
-  const handledRef = useRef(false);
+  const handledRef = useRef<string | null>(null);
 
+  // Route params, not Linking.getInitialURL(): when the app is already open the
+  // link arrives before this screen mounts, and getInitialURL() never sees it.
   useEffect(() => {
-    let mounted = true;
+    // Each link is redeemed once; a newer link replaces a failed one.
+    const link = code ?? errorCode ?? null;
+    if (link && handledRef.current === link) return;
+    handledRef.current = link;
 
-    const redeem = async (url: string | null) => {
-      if (handledRef.current) return;
+    const fail = (message: string) => {
+      setStage("invalid");
+      setError(message);
+    };
 
-      // Reached via ProfileScreen's "paste the link/code" fallback — that
-      // screen already redeemed the code and established a real recovery
-      // session before navigating here, so there's no deep-link URL to
-      // parse. Skip straight to the new-password form.
-      if (!url) {
-        const { data } = supabase
-          ? await supabase.auth.getSession()
-          : { data: { session: null } };
+    const redeem = async () => {
+      if (!supabase) {
+        fail(t("profile.supabaseNotConfigured"));
+        return;
+      }
 
-        if (!mounted) return;
+      // Supabase redirects here with an error instead of a code when the
+      // email link was already used or is too old.
+      if (errorCode) {
+        fail(t("resetPassword.invalidLinkExpired"));
+        return;
+      }
 
+      if (!code) {
+        const { data } = await supabase.auth.getSession();
+        if (handledRef.current) return;
         if (data.session) {
-          handledRef.current = true;
           setStage("ready");
         } else {
-          setStage("invalid");
-          setError(t("resetPassword.noActiveSession"));
+          fail(t("resetPassword.noActiveSession"));
         }
         return;
       }
 
-      const code = Linking.parse(url).queryParams?.code;
-      if (!code || typeof code !== "string") {
-        if (mounted) {
-          setStage("invalid");
-          setError(t("resetPassword.invalidLinkMissingCode"));
-        }
-        return;
-      }
-
-      if (!supabase) {
-        if (mounted) {
-          setStage("invalid");
-          setError(t("profile.supabaseNotConfigured"));
-        }
-        return;
-      }
-
-      handledRef.current = true;
+      setStage("verifying");
+      setError(null);
       const { error: exchangeError } = await supabase.auth.exchangeCodeForSession(code);
-      if (!mounted) return;
-
       if (exchangeError) {
-        setStage("invalid");
-        setError(
-          exchangeError.message.toLowerCase().includes("expired")
+        const message = exchangeError.message.toLowerCase();
+        fail(
+          message.includes("expired") || message.includes("invalid")
             ? t("resetPassword.invalidLinkExpired")
-            : exchangeError.message,
+            : exchangeError.code === "pkce_code_verifier_not_found"
+              ? t("resetPassword.invalidLinkGeneric")
+              : exchangeError.message,
         );
         return;
       }
@@ -96,15 +90,9 @@ export function ResetPasswordScreen() {
       setStage("ready");
     };
 
-    Linking.getInitialURL().then(redeem);
-    const subscription = Linking.addEventListener("url", ({ url }) => redeem(url));
-
-    return () => {
-      mounted = false;
-      subscription.remove();
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- mount-once: must not re-redeem the deep-link code on language change
-  }, []);
+    redeem().catch((err) => fail(err instanceof Error ? err.message : String(err)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- must not re-redeem the code on language change
+  }, [code, errorCode]);
 
   const handleSetPassword = async () => {
     setError(null);
