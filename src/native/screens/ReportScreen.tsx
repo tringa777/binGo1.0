@@ -18,7 +18,7 @@ import { Button } from "../ui/Button";
 import { CategoryChip } from "../ui/CategoryChip";
 import { Hills } from "../ui/Hills";
 
-/** The classifier works at 224 px, so a smaller upload costs no accuracy. */
+/** The classifier works at 224 px, so a smaller file costs no accuracy. */
 const PHOTO_QUALITY = 0.5;
 
 /** Leaves the closest bin with room for the map screen to pick up. */
@@ -80,11 +80,12 @@ export function ReportScreen() {
     setBusy(true);
     setFailed(false);
     try {
-      const photo = await cameraRef.current.takePictureAsync({ quality: PHOTO_QUALITY });
+      const photo = await cameraRef.current.takePictureAsync({ quality: PHOTO_QUALITY, base64: true });
       if (attempt.current !== current) return;
       setPhotoUri(photo.uri);
 
-      const result = await classifyTrashPhotoWithModel(photo.uri);
+      const dataUrl = photo.base64?.startsWith("data:") ? photo.base64 : `data:image/jpeg;base64,${photo.base64}`;
+      const result = await classifyTrashPhotoWithModel(photo.uri, dataUrl);
       if (attempt.current !== current) return;
       setGuess(result);
       setCategory(result.category);

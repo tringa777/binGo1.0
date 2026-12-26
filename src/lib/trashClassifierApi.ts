@@ -1,5 +1,6 @@
 import { Platform } from "react-native";
 import Constants from "expo-constants";
+import { classifyOnDevice } from "./onDeviceModel/classify";
 import { CATEGORIES, type TrashCategory } from "./trashStats";
 import { supabase } from "./supabase";
 
@@ -29,7 +30,7 @@ const CLASSIFIER_TIMEOUT_MS = 8000;
 let lastWorkingBaseUrl: string | null = null;
 
 /**
- * How the classifier's address is resolved, in priority order, and why.
+ * How the address of the fallback server is resolved, in priority order, and why.
  *
  * 1. `lastWorkingBaseUrl` — whatever answered last time this session.
  *    Cheap and self-correcting; resets on app restart.
@@ -104,7 +105,28 @@ async function getAuthHeader(): Promise<Record<string, string>> {
   return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
-export async function classifyTrashPhotoWithModel(photoUri: string): Promise<Classification> {
+function toClassification(result: { category: string; confidence: number }, trained: boolean): Classification | null {
+  const category = CATEGORIES.find((known) => known === result.category);
+  if (!category) return null;
+  const confidence = Math.max(0, Math.min(1, Number(result.confidence) || 0));
+  return { category, confidence, isConfident: trained && confidence >= CONFIDENT_FROM };
+}
+
+/**
+ * Runs the model on the device. If that fails, asks the classifier server where
+ * there is one. `dataUrl` is the photo as a data: URL, needed on phones.
+ */
+export async function classifyTrashPhotoWithModel(photoUri: string, dataUrl = photoUri): Promise<Classification> {
+  try {
+    const classification = toClassification(await classifyOnDevice(dataUrl), true);
+    if (classification) return classification;
+  } catch (error) {
+    console.warn("On-device classifier failed, trying the server:", error);
+  }
+  return classifyOnServer(photoUri);
+}
+
+async function classifyOnServer(photoUri: string): Promise<Classification> {
   const headers = await getAuthHeader();
 
   for (const baseUrl of getApiBaseUrlCandidates()) {
@@ -121,16 +143,11 @@ export async function classifyTrashPhotoWithModel(photoUri: string): Promise<Cla
       if (!response.ok) continue;
 
       const result = (await response.json()) as ClassifierResponse;
-      const category = CATEGORIES.find((known) => known === result.category);
-      if (!category) continue;
+      const classification = toClassification(result, result.mode === "model");
+      if (!classification) continue;
 
       lastWorkingBaseUrl = baseUrl;
-      const confidence = Math.max(0, Math.min(1, Number(result.confidence) || 0));
-      return {
-        category,
-        confidence,
-        isConfident: result.mode === "model" && confidence >= CONFIDENT_FROM,
-      };
+      return classification;
     } catch {
       // Unreachable or too slow: try the next candidate.
     } finally {
