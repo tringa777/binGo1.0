@@ -3,6 +3,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets, SafeAreaView } from "react-native-safe-area-context";
 import { Platform } from "react-native";
 import { useI18n } from "../../lib/i18n/I18nContext";
+import { colors, fonts } from "../../native/theme";
 
 export default function TabsLayout() {
   const insets = useSafeAreaInsets();
@@ -20,15 +21,16 @@ export default function TabsLayout() {
       screenOptions={({ route }) => ({
         headerShown: false,
         tabBarStyle: {
-          backgroundColor: "#fff",
-          borderTopColor: "#d1fae5",
+          backgroundColor: colors.card,
+          borderTopColor: colors.line,
           borderTopWidth: 1,
-          height: 64,
+          height: 70,
           paddingBottom: tabBarPaddingBottom,
           paddingTop: 4,
         },
-        tabBarActiveTintColor: "#059669",
-        tabBarInactiveTintColor: "#94a3b8",
+        tabBarActiveTintColor: colors.leaf,
+        tabBarInactiveTintColor: colors.muted,
+        tabBarLabelStyle: { fontFamily: fonts.bold, fontSize: 12 },
         tabBarIcon: ({ focused, color }) => {
           const icons: Record<string, keyof typeof Ionicons.glyphMap> = {
             home: focused ? "home" : "home-outline",
@@ -37,7 +39,7 @@ export default function TabsLayout() {
             missions: focused ? "trophy" : "trophy-outline",
             profile: focused ? "person" : "person-outline",
           };
-          return <Ionicons name={icons[route.name]} size={22} color={color} />;
+          return <Ionicons name={icons[route.name]} size={24} color={color} />;
         },
       })}
     >
@@ -52,7 +54,7 @@ export default function TabsLayout() {
   // Android: wrap in SafeAreaView to handle system navigation bar overlap
   if (isAndroid) {
     return (
-      <SafeAreaView style={{ flex: 1 }} edges={["bottom"]}>
+      <SafeAreaView style={{ flex: 1, backgroundColor: colors.card }} edges={["bottom"]}>
         {tabs}
       </SafeAreaView>
     );

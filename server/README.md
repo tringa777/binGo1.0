@@ -1,28 +1,55 @@
 # Classifier service
 
-FastAPI service that classifies a trash photo into one of 6 categories (`cardboard`, `glass`, `metal`, `paper`, `plastic`, `trash`).
+The app runs this model itself (`src/lib/onDeviceModel`, exported by `export_app_model.py`) and asks this service only if that fails.
+
+FastAPI service that classifies a trash photo into one of 9 categories (`cardboard`, `glass`, `metal`, `paper`, `plastic`, `trash`, `organic`, `textile`, `ewaste`).
+
+`server/models/class_names.json` decides which classes the model has and in what order, so an older 6-class checkpoint still works if its own `class_names.json` is next to it. Photos are turned upright using their EXIF orientation before they are classified.
 
 ## Training the real model
 
-See `DATASET.md` for the dataset (TrashNet, MIT license) and full reproduction steps. Short version:
+The model is a MobileNetV2 trained on about 22,000 photos from four sources: Open Images V7, TrashNet, a household-waste collection and TACO street litter. See `DATASET.md` for the classes, licences, limits and full steps. Short version:
 
 ```bash
-pip install -r server/requirements-train.txt   # adds dataset/eval tooling on top of requirements.txt
-python server/prepare_dataset.py               # validates + splits the dataset (writes split_manifest.json)
-python server/train_classifier.py              # trains, writes server/models/trash_classifier.pth + class_names.json + training_config.json
-python server/evaluate_classifier.py           # scores the held-out test split, writes server/models/evaluation_report.json
+pip install -r server/requirements-train.txt     # adds dataset/training tooling on top of requirements.txt
+python server/build_openimages_dataset.py        # reads over 12 GB of label files, downloads the photos, writes manifest.json
+python server/build_waste_photos_dataset.py      # the other three; needs TrashNet downloaded and split first, see DATASET.md
+git show 9680108:server/models/trash_classifier.pth > /tmp/six_class.pth   # the 6-class model training starts from
+python server/train_photo_classifier.py --start-checkpoint /tmp/six_class.pth   # trains, evaluates, writes server/models/*
 ```
 
-`trash_classifier.pth` is gitignored (binary, regenerable) — `class_names.json`, `training_config.json`, and `evaluation_report.json` are tracked, since they're the actual record of what was trained and how well it performs.
+Share of test photos right, by source:
+
+| Test photos from | This model, 9 classes | This model, six original classes | Earlier TrashNet model, same six |
+|---|---:|---:|---:|
+| Open Images (everyday photos) | **83.3%** of 1,151 | 74.2% | 52.5% |
+| TrashNet (one item, plain background) | **88.0%** of 384 | 88.0% | 87.8% |
+| Garbage collection (household waste) | **95.2%** of 2,305 | 93.3% | 55.2% |
+| TACO (litter outdoors) | **62.8%** of 403 | 63.1% | 28.1% |
+
+The test photos come from the same sources as the training photos, some labels are machine-generated, and no photos from Prishtina were tested, so expect lower accuracy in real use.
+
+The weights are tracked in git because deploys build from the repo. `class_names.json`, `training_config.json` and `evaluation_report.json` record what was trained and how it scored.
+
+`prepare_dataset.py`, `train_classifier.py` and `evaluate_classifier.py` made the earlier 6-class TrashNet model. Running the last two overwrites files in `server/models/`.
+
+## Tests
+
+```bash
+pip install -r server/requirements-dev.txt
+pytest server/tests/
+```
+
+`test_build_openimages_dataset.py` also needs `requirements-train.txt`.
 
 ## Modes
 
 `GET /health` and every `POST /classify` response report a `mode` field, honestly:
 
 - `"model"` — a trained MobileNetV2 checkpoint is present at `server/models/trash_classifier.pth` and is doing real inference.
-- `"fallback"` — no checkpoint is present; predictions come from `heuristic_infer()`, a hand-coded color/texture heuristic. This is **not** a trained model — it's a reasonable-effort guess based on brightness/saturation/edge statistics, useful for development but not production-accurate.
+- `"fallback"` — no checkpoint is present; predictions come from `heuristic_infer()`, a hand-coded color/texture heuristic. This is **not** a trained model — it's a reasonable-effort guess based on brightness/saturation/edge statistics, useful for development but not production-accurate. It only ever answers one of the original 6 categories, never `organic`, `textile` or `ewaste`.
 
-The app reads this `mode` field and labels the result "(estimated)" in the UI whenever it isn't real model output — see `src/lib/trashClassifierApi.ts` and `src/native/screens/ReportScreen.tsx`. If the server can't be reached at all, the app falls further back to a local random guess (`source: "heuristic-local"` in `src/lib/trashStats.ts`), which is also always labeled as an estimate, never presented as AI output.
+The app treats a result as confident only if `mode` is `"model"` and the confidence is at least `CONFIDENT_FROM` in `src/lib/trashClassifierApi.ts`; otherwise it asks the user to confirm. If the server can't be reached, the app shows no guess and the user picks the category.
 
 ## How the app finds this server (local dev)
 

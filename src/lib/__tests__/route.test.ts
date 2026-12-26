@@ -13,6 +13,12 @@ describe("active route storage", () => {
     latitude: 41.32,
     longitude: 19.81,
     source: "manual" as const,
+    isOfficial: false,
+    kind: null,
+    name: null,
+    capacityLiters: null,
+    fillPercent: null,
+    fillUpdatedAt: null,
     currentStatus: null,
     statusUpdatedAt: null,
   };

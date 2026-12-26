@@ -9,9 +9,10 @@ import {
   ActivityIndicator,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import * as Linking from "expo-linking";
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { supabase } from "../../lib/supabase";
+import { colors, fonts } from "../theme";
+import { Wordmark } from "../ui/Wordmark";
 import { useI18n } from "../../lib/i18n/I18nContext";
 
 type Stage = "verifying" | "ready" | "invalid";
@@ -25,68 +26,63 @@ type Stage = "verifying" | "ready" | "invalid";
  */
 export function ResetPasswordScreen() {
   const { t } = useI18n();
+  const { code, error_code: errorCode } = useLocalSearchParams<{ code?: string; error_code?: string }>();
   const [stage, setStage] = useState<Stage>("verifying");
   const [error, setError] = useState<string | null>(null);
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [success, setSuccess] = useState(false);
-  const handledRef = useRef(false);
+  const handledRef = useRef<string | null>(null);
 
+  // Route params, not Linking.getInitialURL(): when the app is already open the
+  // link arrives before this screen mounts, and getInitialURL() never sees it.
   useEffect(() => {
-    let mounted = true;
+    // Each link is redeemed once; a newer link replaces a failed one.
+    const link = code ?? errorCode ?? null;
+    if (link && handledRef.current === link) return;
+    handledRef.current = link;
 
-    const redeem = async (url: string | null) => {
-      if (handledRef.current) return;
+    const fail = (message: string) => {
+      setStage("invalid");
+      setError(message);
+    };
 
-      // Reached via ProfileScreen's "paste the link/code" fallback — that
-      // screen already redeemed the code and established a real recovery
-      // session before navigating here, so there's no deep-link URL to
-      // parse. Skip straight to the new-password form.
-      if (!url) {
-        const { data } = supabase
-          ? await supabase.auth.getSession()
-          : { data: { session: null } };
+    const redeem = async () => {
+      if (!supabase) {
+        fail(t("profile.supabaseNotConfigured"));
+        return;
+      }
 
-        if (!mounted) return;
+      // Supabase redirects here with an error instead of a code when the
+      // email link was already used or is too old.
+      if (errorCode) {
+        fail(t("resetPassword.invalidLinkExpired"));
+        return;
+      }
 
+      if (!code) {
+        const { data } = await supabase.auth.getSession();
+        if (handledRef.current) return;
         if (data.session) {
-          handledRef.current = true;
           setStage("ready");
         } else {
-          setStage("invalid");
-          setError(t("resetPassword.noActiveSession"));
+          fail(t("resetPassword.noActiveSession"));
         }
         return;
       }
 
-      const code = Linking.parse(url).queryParams?.code;
-      if (!code || typeof code !== "string") {
-        if (mounted) {
-          setStage("invalid");
-          setError(t("resetPassword.invalidLinkMissingCode"));
-        }
-        return;
-      }
-
-      if (!supabase) {
-        if (mounted) {
-          setStage("invalid");
-          setError(t("profile.supabaseNotConfigured"));
-        }
-        return;
-      }
-
-      handledRef.current = true;
+      setStage("verifying");
+      setError(null);
       const { error: exchangeError } = await supabase.auth.exchangeCodeForSession(code);
-      if (!mounted) return;
-
       if (exchangeError) {
-        setStage("invalid");
-        setError(
-          exchangeError.message.toLowerCase().includes("expired")
+        const message = exchangeError.message.toLowerCase();
+        fail(
+          message.includes("expired") || message.includes("invalid")
             ? t("resetPassword.invalidLinkExpired")
-            : exchangeError.message,
+            : exchangeError.code === "pkce_code_verifier_not_found"
+              ? t("resetPassword.invalidLinkGeneric")
+              : exchangeError.message,
         );
         return;
       }
@@ -94,15 +90,9 @@ export function ResetPasswordScreen() {
       setStage("ready");
     };
 
-    Linking.getInitialURL().then(redeem);
-    const subscription = Linking.addEventListener("url", ({ url }) => redeem(url));
-
-    return () => {
-      mounted = false;
-      subscription.remove();
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- mount-once: must not re-redeem the deep-link code on language change
-  }, []);
+    redeem().catch((err) => fail(err instanceof Error ? err.message : String(err)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- must not re-redeem the code on language change
+  }, [code, errorCode]);
 
   const handleSetPassword = async () => {
     setError(null);
@@ -141,14 +131,12 @@ export function ResetPasswordScreen() {
   return (
     <SafeAreaView style={styles.safe} edges={["top"]}>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <Text style={styles.title}>
-          bin<Text style={styles.titleBold}>Go</Text>
-        </Text>
+        <Wordmark size={48} />
         <Text style={styles.subtitle}>{t("resetPassword.subtitle")}</Text>
 
         {stage === "verifying" ? (
           <View style={styles.stateBox}>
-            <ActivityIndicator color="#10b981" />
+            <ActivityIndicator color={colors.leaf} />
             <Text style={styles.stateText}>{t("resetPassword.verifying")}</Text>
           </View>
         ) : null}
@@ -168,7 +156,7 @@ export function ResetPasswordScreen() {
             <TextInput
               style={styles.input}
               placeholder={t("profile.newPasswordPlaceholder")}
-              placeholderTextColor="#94a3b8"
+              placeholderTextColor={colors.placeholder}
               secureTextEntry
               value={password}
               onChangeText={setPassword}
@@ -178,7 +166,7 @@ export function ResetPasswordScreen() {
             <TextInput
               style={styles.input}
               placeholder={t("profile.confirmPasswordPlaceholder")}
-              placeholderTextColor="#94a3b8"
+              placeholderTextColor={colors.placeholder}
               secureTextEntry
               value={confirmPassword}
               onChangeText={setConfirmPassword}
@@ -193,7 +181,7 @@ export function ResetPasswordScreen() {
               activeOpacity={0.85}
             >
               {submitting ? (
-                <ActivityIndicator color="#fff" />
+                <ActivityIndicator color={colors.white} />
               ) : (
                 <Text style={styles.primaryBtnText}>{t("profile.setNewPasswordBtn")}</Text>
               )}
@@ -212,37 +200,35 @@ export function ResetPasswordScreen() {
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: "#f0fdf4" },
+  safe: { flex: 1, backgroundColor: colors.paper },
   content: { flexGrow: 1, padding: 24, alignItems: "center", justifyContent: "center" },
-  title: { fontSize: 40, color: "#059669", fontWeight: "300", marginBottom: 4 },
-  titleBold: { fontWeight: "700" },
-  subtitle: { color: "#475569", fontSize: 15, marginBottom: 28 },
+  subtitle: { color: colors.muted, fontFamily: fonts.body, fontSize: 15, marginBottom: 28 },
   stateBox: { alignItems: "center", gap: 12, width: "100%" },
-  stateText: { color: "#475569", fontSize: 14 },
+  stateText: { color: colors.muted, fontFamily: fonts.body, fontSize: 15 },
   formBox: { width: "100%" },
-  label: { fontSize: 11, fontWeight: "600", color: "#475569", marginBottom: 6 },
+  label: { fontSize: 13, fontFamily: fonts.bold, color: colors.muted, marginBottom: 6 },
   input: {
-    backgroundColor: "#fff",
+    backgroundColor: colors.card,
     borderWidth: 2,
-    borderColor: "#1e293b",
-    borderRadius: 99,
+    borderColor: colors.line,
+    borderRadius: 14,
     paddingHorizontal: 22,
     paddingVertical: 14,
-    fontSize: 15,
-    color: "#1e293b",
+    fontFamily: fonts.body, fontSize: 15,
+    color: colors.ink,
     marginBottom: 14,
   },
-  errorText: { color: "#dc2626", fontSize: 13, textAlign: "center", marginBottom: 12 },
-  successText: { color: "#059669", fontSize: 15, fontWeight: "600", textAlign: "center" },
+  errorText: { color: colors.danger, fontFamily: fonts.body, fontSize: 14, textAlign: "center", marginBottom: 12 },
+  successText: { color: colors.leaf, fontSize: 15, fontFamily: fonts.bold, textAlign: "center" },
   primaryBtn: {
     width: "100%",
-    backgroundColor: "#10b981",
+    backgroundColor: colors.leaf,
     paddingVertical: 16,
     borderRadius: 16,
     alignItems: "center",
   },
   primaryBtnDisabled: { opacity: 0.6 },
-  primaryBtnText: { color: "#fff", fontWeight: "700", fontSize: 16 },
+  primaryBtnText: { color: colors.white, fontFamily: fonts.bold, fontSize: 16 },
   secondaryBtn: { paddingVertical: 10 },
-  secondaryBtnText: { color: "#059669", fontSize: 14, fontWeight: "600" },
+  secondaryBtnText: { color: colors.leaf, fontSize: 15, fontFamily: fonts.bold },
 });

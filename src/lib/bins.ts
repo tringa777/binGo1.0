@@ -1,4 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { addItemsToFill } from "./binFill";
+import officialBinData from "./officialBins.json";
 import { supabase } from "./supabase";
 
 /** A bin's current denormalized state — never "clean": that just means null (back to normal). */
@@ -11,13 +13,24 @@ export type BinStatus = "full" | "damaged";
  * (see apply_bin_report_to_bin() in 0009_bin_reports_clean_status.sql) and
  * marks any still-open full/damaged reports for that bin as resolved.
  */
-export type BinReportStatus = BinStatus | "clean";
+export type BinReportStatus = BinStatus | "half" | "clean";
+
+/** container = street skip, basket = small street bin, bus_stop = the basket at a stop. */
+export type BinKind = "container" | "basket" | "bus_stop";
 
 export type BinMarker = {
   id: string;
   latitude: number;
   longitude: number;
-  source: "current" | "manual";
+  source: "current" | "manual" | "official";
+  /** Official bins are locked: nobody can remove them from the app. */
+  isOfficial: boolean;
+  kind: BinKind | null;
+  name: string | null;
+  capacityLiters: number | null;
+  /** Last estimate, 0-100. Read it through binFill.ts, which also checks its age. */
+  fillPercent: number | null;
+  fillUpdatedAt: string | null;
   /** null = no open report; otherwise whatever the most recent report said. */
   currentStatus: BinStatus | null;
   statusUpdatedAt: string | null;
@@ -32,32 +45,104 @@ export type BinReport = {
   resolved: boolean;
 };
 
-const BINS_STORAGE_KEY = "bingo_bins_v1";
+const BINS_STORAGE_KEY = "bingo_bins_v2";
 
-const BIN_SELECT_COLUMNS =
+const LEGACY_SELECT_COLUMNS =
   "id,latitude,longitude,source,current_status,status_updated_at";
+const BIN_SELECT_COLUMNS = `${LEGACY_SELECT_COLUMNS},is_official,kind,name,capacity_liters,fill_percent,fill_updated_at` as const;
 
-function toBinMarker(row: {
+/** Postgres "undefined column": migration 0010 hasn't been applied yet. */
+const UNDEFINED_COLUMN = "42703";
+
+type BinRow = {
   id: string;
   latitude: number;
   longitude: number;
   source: string | null;
   current_status?: string | null;
   status_updated_at?: string | null;
-}): BinMarker {
+  is_official?: boolean | null;
+  kind?: string | null;
+  name?: string | null;
+  capacity_liters?: number | null;
+  fill_percent?: number | null;
+  fill_updated_at?: string | null;
+};
+
+const BIN_KINDS: readonly string[] = ["container", "basket", "bus_stop"];
+
+function toBinMarker(row: BinRow): BinMarker {
+  const isReportedFull = row.current_status === "full";
   return {
     id: String(row.id || ""),
     latitude: Number(row.latitude || 0),
     longitude: Number(row.longitude || 0),
-    source: (row.source === "current" ? "current" : "manual") as
-      | "current"
-      | "manual",
+    source:
+      row.source === "current" || row.source === "official"
+        ? row.source
+        : "manual",
+    isOfficial: row.is_official === true,
+    kind: BIN_KINDS.includes(row.kind ?? "") ? (row.kind as BinKind) : null,
+    name: row.name ?? null,
+    capacityLiters: row.capacity_liters ?? null,
+    // Before migration 0010 the only level the database knows is "full".
+    fillPercent:
+      row.fill_percent != null
+        ? Number(row.fill_percent)
+        : isReportedFull
+          ? 100
+          : null,
+    fillUpdatedAt:
+      row.fill_updated_at ??
+      (isReportedFull ? (row.status_updated_at ?? null) : null),
     currentStatus:
       row.current_status === "full" || row.current_status === "damaged"
         ? row.current_status
         : null,
     statusUpdatedAt: row.status_updated_at ?? null,
   };
+}
+
+/** Bins at the same spot, to about 10 cm, are the same bin. */
+const positionKey = (bin: BinMarker) =>
+  `${bin.latitude.toFixed(6)}:${bin.longitude.toFixed(6)}`;
+
+/**
+ * The Prishtina bins that ship with the app (from OpenStreetMap, see
+ * scripts/fetch-osm-bins.py), so the map is useful offline and before
+ * migration 0011 has put the same rows in the database.
+ */
+export const OFFICIAL_BINS: BinMarker[] = officialBinData.map((bin) =>
+  toBinMarker({
+    ...bin,
+    source: "official",
+    is_official: true,
+    capacity_liters: bin.capacityLiters,
+  }),
+);
+
+/** Database rows win over the bundled copy; duplicates are dropped. */
+export function withOfficialBins(bins: BinMarker[]): BinMarker[] {
+  const ids = new Set(bins.map((bin) => bin.id));
+  const seen = new Set<string>();
+  return [...bins, ...OFFICIAL_BINS.filter((bin) => !ids.has(bin.id))].filter(
+    (bin) => {
+      const key = positionKey(bin);
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    },
+  );
+}
+
+async function selectBins(): Promise<BinRow[] | null> {
+  if (!supabase) return null;
+  const { data, error } = await supabase.from("bins").select(BIN_SELECT_COLUMNS);
+  if (!error) return data;
+  if (error.code !== UNDEFINED_COLUMN) return null;
+
+  const legacy = await supabase.from("bins").select(LEGACY_SELECT_COLUMNS);
+  return legacy.error ? null : legacy.data;
 }
 
 /**
@@ -77,7 +162,7 @@ export async function loadBinsLocalStorage(): Promise<BinMarker[]> {
         typeof bin?.id === "string" &&
         typeof bin?.latitude === "number" &&
         typeof bin?.longitude === "number" &&
-        (bin?.source === "current" || bin?.source === "manual"),
+        typeof bin?.isOfficial === "boolean",
     );
   } catch {
     return [];
@@ -95,40 +180,25 @@ export async function saveBinsLocalStorage(bins: BinMarker[]): Promise<void> {
   }
 }
 
+/** The database's bins plus the bundled official ones, or null when it can't be reached. */
+async function loadBinsFromDatabase(): Promise<BinMarker[] | null> {
+  try {
+    const rows = await selectBins();
+    if (!rows) return null;
+    const bins = rows.map(toBinMarker).filter((bin) => bin.id);
+    await saveBinsLocalStorage(bins);
+    return withOfficialBins(bins);
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Fetch all bins from Supabase database.
- * Falls back to local storage if Supabase is unavailable.
+ * All bins: the database's (or the offline cache when it can't be reached)
+ * plus the official ones that ship with the app.
  */
 export async function loadBins(): Promise<BinMarker[]> {
-  if (!supabase) {
-    // No Supabase; use local storage
-    return loadBinsLocalStorage();
-  }
-
-  try {
-    const { data, error } = await supabase.from("bins").select(BIN_SELECT_COLUMNS);
-
-    if (error || !Array.isArray(data)) {
-      // Fetch failed; fall back to local storage
-      return loadBinsLocalStorage();
-    }
-
-    const bins = data
-      .map(toBinMarker)
-      .filter(
-        (bin) =>
-          bin.id &&
-          typeof bin.latitude === "number" &&
-          typeof bin.longitude === "number",
-      );
-
-    // Cache to local storage for offline fallback
-    await saveBinsLocalStorage(bins);
-    return bins;
-  } catch {
-    // Network error; fall back to local storage
-    return loadBinsLocalStorage();
-  }
+  return (await loadBinsFromDatabase()) ?? withOfficialBins(await loadBinsLocalStorage());
 }
 
 /**
@@ -161,7 +231,7 @@ export async function addBinToDatabase(
         longitude: bin.longitude,
         source: bin.source,
       })
-      .select(BIN_SELECT_COLUMNS);
+      .select(LEGACY_SELECT_COLUMNS);
 
     if (error || !data || data.length === 0) {
       console.error("Failed to add bin to Supabase:", error);
@@ -180,6 +250,8 @@ export async function addBinToDatabase(
  * Returns true on success, false on error.
  */
 export async function removeBinFromDatabase(id: string): Promise<boolean> {
+  if (OFFICIAL_BINS.some((bin) => bin.id === id)) return false;
+
   if (!supabase) {
     // No Supabase; just return true (remove locally)
     return true;
@@ -209,7 +281,7 @@ export async function removeBinFromDatabase(id: string): Promise<boolean> {
 }
 
 /**
- * Report a bin's condition (Full/Damaged/Clean). Inserts a new row into
+ * Report a bin's condition (Full/Half/Damaged/Clean). Inserts a new row into
  * bin_reports (kept as full history for a future municipality dashboard —
  * see supabase/migrations/0007_bin_reports.sql and
  * 0009_bin_reports_clean_status.sql) — a trigger there updates
@@ -242,6 +314,55 @@ export async function reportBinStatus(
   }
 }
 
+/** What a report does to the bin, mirroring apply_bin_report_to_bin() in SQL. */
+export function applyReport(
+  bin: BinMarker,
+  status: BinReportStatus,
+  at: string,
+): BinMarker {
+  if (status === "damaged") {
+    return { ...bin, currentStatus: "damaged", statusUpdatedAt: at };
+  }
+  const isStillDamaged = status === "half" && bin.currentStatus === "damaged";
+  return {
+    ...bin,
+    currentStatus: status === "full" ? "full" : isStillDamaged ? "damaged" : null,
+    statusUpdatedAt: at,
+    fillPercent: { clean: 0, half: 50, full: 100 }[status],
+    fillUpdatedAt: at,
+  };
+}
+
+/** The most items one deposit can log; the database enforces the same limit. */
+export const MAX_DEPOSIT_ITEMS = 50;
+
+/**
+ * Log items thrown into a bin, which raises its estimated level. Returns the
+ * updated bin, or null when it couldn't be saved. Requires authentication.
+ */
+export async function logDeposit(
+  bin: BinMarker,
+  items: number,
+): Promise<BinMarker | null> {
+  if (!supabase) return null;
+
+  try {
+    const { error } = await supabase
+      .from("bin_deposits")
+      .insert({ bin_id: bin.id, items });
+    if (error) {
+      console.error("Failed to log deposit:", error);
+      return null;
+    }
+    return { ...bin, fillPercent: addItemsToFill(bin, items) };
+  } catch (err) {
+    console.error("Error logging deposit:", err);
+    return null;
+  }
+}
+
+const REPORT_STATUSES: readonly string[] = ["full", "half", "damaged", "clean"];
+
 /**
  * Fetch the report history for a single bin (most recent first), for the
  * bin-detail view.
@@ -260,7 +381,7 @@ export async function fetchBinReports(binId: string): Promise<BinReport[]> {
     if (error || !Array.isArray(data)) return [];
 
     return data
-      .filter((row) => row.status === "full" || row.status === "damaged" || row.status === "clean")
+      .filter((row) => REPORT_STATUSES.includes(row.status))
       .map((row) => ({
         id: String(row.id),
         binId: String(row.bin_id),
@@ -278,6 +399,9 @@ export async function fetchBinReports(binId: string): Promise<BinReport[]> {
 export type RealtimeConnectionStatus = "connected" | "reconnecting";
 
 const RECONNECT_DELAY_MS = 4000;
+
+/** Makes every channel name new: joining one that is still closing does nothing. */
+let channelCount = 0;
 
 /**
  * Subscribe to real-time changes to the bins table.
@@ -308,11 +432,20 @@ export function subscribeToBinsRealtimeUpdates(
   const CONSECUTIVE_FAILURES_BEFORE_ERROR_LOG = 3;
   let consecutiveFailures = 0;
 
+  let latestReload = 0;
+  const reload = async () => {
+    const request = ++latestReload;
+    const updatedBins = await loadBinsFromDatabase();
+    // A failed load keeps what is on screen, which is newer than the cache;
+    // a slow one must not overwrite the answer to a later change.
+    if (updatedBins && !unsubscribed && request === latestReload) onUpdate(updatedBins);
+  };
+
   const connect = () => {
     if (unsubscribed) return;
 
     currentChannel = client
-      .channel("bins-realtime")
+      .channel(`bins-realtime-${++channelCount}`)
       .on(
         "postgres_changes",
         {
@@ -320,11 +453,8 @@ export function subscribeToBinsRealtimeUpdates(
           schema: "public",
           table: "bins",
         },
-        async () => {
-          // When any change occurs, fetch the full bins list
-          const updatedBins = await loadBins();
-          if (!unsubscribed) onUpdate(updatedBins);
-        },
+        // When any change occurs, fetch the full bins list
+        () => void reload(),
       )
       .subscribe((status) => {
         if (unsubscribed) return;
@@ -332,6 +462,8 @@ export function subscribeToBinsRealtimeUpdates(
         if (status === "SUBSCRIBED") {
           consecutiveFailures = 0;
           onStatusChange?.("connected");
+          // Changes made while (re)connecting were never announced.
+          void reload();
           return;
         }
 
@@ -353,6 +485,7 @@ export function subscribeToBinsRealtimeUpdates(
           // that don't self-heal, with a simple flat retry (not infinite
           // backoff — a single stuck retry loop is not worth the added
           // complexity for a map feature at this scale).
+          if (retryTimeout) clearTimeout(retryTimeout);
           retryTimeout = setTimeout(connect, RECONNECT_DELAY_MS);
         }
       });

@@ -1,4 +1,4 @@
-import { useCallback, useState, useEffect, useMemo } from "react";
+import { useCallback, useState, useMemo, useRef } from "react";
 import { View, Text, TouchableOpacity, StyleSheet, ScrollView, ActivityIndicator, Modal } from "react-native";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
@@ -22,12 +22,14 @@ import {
 } from "../../lib/missions";
 import { getSupabaseConfigIssue, checkSupabaseReachable } from "../../lib/supabase";
 import { useAuth } from "../../lib/AuthContext";
+import { colors, fonts } from "../theme";
+import { ProgressBar } from "../ui/ProgressBar";
 import { useI18n, type TranslationKey } from "../../lib/i18n/I18nContext";
 
 const rankStyle = (rank: number) => {
-  if (rank === 1) return { bg: "#fef3c7", border: "#fde68a" };
-  if (rank === 2) return { bg: "#f1f5f9", border: "#e2e8f0" };
-  return { bg: "#fff7ed", border: "#fed7aa" };
+  if (rank === 1) return { bg: colors.sunSoft, border: colors.sun };
+  if (rank === 2) return { bg: colors.skySoft, border: colors.line };
+  return { bg: colors.coralSoft, border: colors.coral };
 };
 
 export function MissionsScreen() {
@@ -48,7 +50,8 @@ export function MissionsScreen() {
 
   const [showDailyModal, setShowDailyModal] = useState(false);
   const [showWeeklyModal, setShowWeeklyModal] = useState(false);
-  const [lastLeaderboardRefresh, setLastLeaderboardRefresh] = useState<number>(0);
+  const claimInFlight = useRef(false);
+  const [claimFailedId, setClaimFailedId] = useState<string | null>(null);
   const [leaderboardError, setLeaderboardError] = useState<string | null>(null);
 
   const loadMissions = useCallback(async () => {
@@ -91,17 +94,7 @@ export function MissionsScreen() {
     }
   }, [statsUserKey, user]);
 
-  const shouldRefreshLeaderboard = useCallback((): boolean => {
-    const now = Date.now();
-    const timeSinceLastRefresh = now - lastLeaderboardRefresh;
-    // Refresh if never refreshed or if 24 hours have passed (86400000 ms)
-    return lastLeaderboardRefresh === 0 || timeSinceLastRefresh >= 86400000;
-  }, [lastLeaderboardRefresh]);
-
   const loadLeaderboard = useCallback(async () => {
-    if (!shouldRefreshLeaderboard()) return;
-
-    setLoadingLeaderboard(true);
     setLeaderboardError(null);
 
     // Check config quickly
@@ -128,46 +121,21 @@ export function MissionsScreen() {
     try {
       const rows = await getGlobalLeaderboard(3);
       setLeaderboard(rows);
-      setLastLeaderboardRefresh(Date.now());
     } catch (error) {
       console.error("Error loading leaderboard:", error);
-      setLeaderboardError(error instanceof Error ? error.message : t("missions.unknownLeaderboardError"));
+      setLeaderboardError(t("missions.unknownLeaderboardError"));
     } finally {
       setLoadingLeaderboard(false);
     }
-  }, [shouldRefreshLeaderboard, t]);
-
-  /** Unconditional leaderboard fetch — used after mission claims to bypass the 24h cache. */
-  const forceRefreshLeaderboard = useCallback(async () => {
-    setLoadingLeaderboard(true);
-    setLeaderboardError(null);
-    try {
-      const rows = await getGlobalLeaderboard(3);
-      setLeaderboard(rows);
-      setLastLeaderboardRefresh(Date.now());
-    } catch (error) {
-      console.error("Error refreshing leaderboard:", error);
-    } finally {
-      setLoadingLeaderboard(false);
-    }
-  }, []);
+  }, [t]);
 
   useFocusEffect(
     useCallback(() => {
       loadMissions();
-      loadMissionStats();
-      loadLeaderboard();
+      // Loading the stats sends any XP still waiting, so the scores come after.
+      loadMissionStats().then(loadLeaderboard);
     }, [loadMissions, loadMissionStats, loadLeaderboard])
   );
-
-  // Set up daily leaderboard refresh timer
-  useEffect(() => {
-    const dailyRefreshInterval = setInterval(() => {
-      setLastLeaderboardRefresh(0); // Force refresh on next load
-    }, 86400000); // 24 hours
-
-    return () => clearInterval(dailyRefreshInterval);
-  }, []);
 
   const missionProgressContext = useMemo(
     () => ({
@@ -188,7 +156,7 @@ export function MissionsScreen() {
       const progress = getMissionProgress(mission, missionProgressContext);
       const claimed = isClaimed(category, mission.id);
       const isDaily = category === "daily";
-      const progressColor = isDaily ? "#10b981" : "#8b5cf6";
+      const progressColor = isDaily ? colors.leaf : colors.grape;
       const safePercent = Number.isFinite(progress.percent) ? progress.percent : 0;
       const missionTitle = t(`missionCatalog.${mission.id}.title` as TranslationKey);
       const missionDescription = t(`missionCatalog.${mission.id}.description` as TranslationKey);
@@ -219,9 +187,7 @@ export function MissionsScreen() {
             </Text>
           </View>
 
-          <View style={styles.progressTrack}>
-            <View style={[styles.progressFill, { width: `${safePercent}%`, backgroundColor: progressColor }]} />
-          </View>
+          <ProgressBar percent={safePercent} color={progressColor} track={colors.card} label={missionTitle} />
 
           <View style={styles.progressFooterRow}>
             <Text style={styles.progressHint}>
@@ -232,13 +198,19 @@ export function MissionsScreen() {
                 : t("missions.keepReporting")}
             </Text>
 
+            {claimFailedId === mission.id && !claimed ? (
+              <Text style={styles.claimError} accessibilityRole="alert">{t("register.cannotReachSupabase")}</Text>
+            ) : null}
+
             {progress.completed && !claimed ? (
               <TouchableOpacity
                 style={[styles.claimButton, claimingMissionId === mission.id && styles.claimButtonDisabled]}
                 onPress={async () => {
-                  if (claimingMissionId === mission.id) return;
+                  if (claimInFlight.current) return;
 
+                  claimInFlight.current = true;
                   setClaimingMissionId(mission.id);
+                  setClaimFailedId(null);
                   try {
                     if (user) {
                       // Server-authoritative: atomic claim+award, deduped
@@ -246,17 +218,19 @@ export function MissionsScreen() {
                       const result = await claimMissionRemote(category, mission, displayName, statsUserKey);
                       if (result.status === "error") {
                         console.error("Error claiming mission reward:", result.message);
+                        setClaimFailedId(mission.id);
                       }
                     } else {
                       // Guest: no server identity to claim against — local-only bookkeeping.
                       await claimMissionReward(category, mission.id, statsUserKey);
                       await awardMissionXp(mission.rewardXP, statsUserKey);
                     }
-                    // Force-refresh leaderboard immediately so updated score is reflected
-                    await Promise.all([loadMissions(), loadMissionStats(), forceRefreshLeaderboard()]);
+                    await Promise.all([loadMissions(), loadMissionStats(), loadLeaderboard()]);
                   } catch (error) {
                     console.error("Error claiming mission reward:", error);
+                    setClaimFailedId(mission.id);
                   } finally {
+                    claimInFlight.current = false;
                     setClaimingMissionId(null);
                   }
                 }}
@@ -271,7 +245,7 @@ export function MissionsScreen() {
         </View>
       );
     },
-    [claimingMissionId, displayName, forceRefreshLeaderboard, isClaimed, loadMissionStats, loadMissions, missionProgressContext, statsUserKey, user, t]
+    [claimFailedId, claimingMissionId, displayName, loadLeaderboard, isClaimed, loadMissionStats, loadMissions, missionProgressContext, statsUserKey, user, t]
   );
 
   return (
@@ -282,10 +256,10 @@ export function MissionsScreen() {
         {loadingMissionStats ? <Text style={styles.syncText}>{t("missions.syncingProgress")}</Text> : null}
 
         {/* Daily Missions Card */}
-        <View style={[styles.card, { borderColor: "#d1fae5" }]}>
+        <View style={[styles.card, { borderColor: colors.line }]}>
           <View style={styles.cardHeader}>
             <View style={styles.cardTitleRow}>
-              <MaterialCommunityIcons name="target" size={20} color="#10b981" />
+              <MaterialCommunityIcons name="target" size={20} color={colors.leaf} />
               <Text style={styles.cardTitle}>{t("missions.dailyMissions")}</Text>
             </View>
             <TouchableOpacity
@@ -297,7 +271,7 @@ export function MissionsScreen() {
           </View>
           {loadingMissions ? (
             <View style={styles.loadingContainer}>
-              <ActivityIndicator size="small" color="#10b981" />
+              <ActivityIndicator size="small" color={colors.leaf} />
               <Text style={styles.loadingText}>{t("missions.loadingMissions")}</Text>
             </View>
           ) : dailyMissions.length > 0 ? (
@@ -308,22 +282,22 @@ export function MissionsScreen() {
         </View>
 
         {/* Weekly Missions Card */}
-        <View style={[styles.card, { borderColor: "#e9d5ff" }]}>
+        <View style={[styles.card, { borderColor: colors.grapeSoft }]}>
           <View style={styles.cardHeader}>
             <View style={styles.cardTitleRow}>
-              <Ionicons name="trophy" size={20} color="#c084fc" />
+              <Ionicons name="trophy" size={20} color={colors.grape} />
               <Text style={styles.cardTitle}>{t("missions.weeklyMissions")}</Text>
             </View>
             <TouchableOpacity
-              style={[styles.showMore, { backgroundColor: "#faf5ff" }]}
+              style={[styles.showMore, { backgroundColor: colors.grapeSoft }]}
               onPress={() => setShowWeeklyModal(true)}
             >
-              <Text style={[styles.showMoreText, { color: "#9333ea" }]}>{t("missions.showMore")}</Text>
+              <Text style={[styles.showMoreText, { color: colors.grapeInk }]}>{t("missions.showMore")}</Text>
             </TouchableOpacity>
           </View>
           {loadingMissions ? (
             <View style={styles.loadingContainer}>
-              <ActivityIndicator size="small" color="#c084fc" />
+              <ActivityIndicator size="small" color={colors.grape} />
               <Text style={styles.loadingText}>{t("missions.loadingMissions")}</Text>
             </View>
           ) : weeklyMissions.length > 0 ? (
@@ -334,20 +308,20 @@ export function MissionsScreen() {
         </View>
 
         {/* Leaderboard */}
-        <View style={[styles.card, { borderColor: "#fde68a" }]}>
+        <View style={[styles.card, { borderColor: colors.sun }]}>
           <View style={styles.cardTitleRow}>
-            <MaterialCommunityIcons name="crown" size={22} color="#fbbf24" />
+            <MaterialCommunityIcons name="crown" size={22} color={colors.sun} />
             <Text style={styles.cardTitle}>{t("missions.leaderboards")}</Text>
           </View>
-          <Text style={[styles.missionTitle, { color: "#059669", marginTop: 12, marginBottom: 8 }]}>{t("missions.dailyTop3")}</Text>
+          <Text style={[styles.missionTitle, { color: colors.leaf, marginTop: 12, marginBottom: 8 }]}>{t("missions.dailyTop3")}</Text>
           {loadingLeaderboard ? (
             <View style={styles.leaderboardStateRow}>
-              <ActivityIndicator size="small" color="#059669" />
+              <ActivityIndicator size="small" color={colors.leaf} />
               <Text style={styles.leaderboardStateText}>{t("missions.loadingLeaderboard")}</Text>
             </View>
           ) : leaderboardError ? (
             <View style={styles.leaderboardStateRow}>
-              <Text style={[styles.leaderboardStateText, { color: "#b91c1c" }]}>{leaderboardError}</Text>
+              <Text style={[styles.leaderboardStateText, { color: colors.danger }]}>{leaderboardError}</Text>
             </View>
           ) : leaderboard.length === 0 ? (
             <View style={styles.leaderboardStateRow}>
@@ -377,8 +351,13 @@ export function MissionsScreen() {
       >
         <SafeAreaView style={styles.safe} edges={["top"]}>
               <View style={[styles.modalHeader, { paddingTop: Math.max(12, insets.top) }]}>
-            <TouchableOpacity onPress={() => setShowDailyModal(false)}>
-              <Ionicons name="chevron-back" size={28} color="#1e293b" />
+            <TouchableOpacity
+              onPress={() => setShowDailyModal(false)}
+              accessibilityRole="button"
+              accessibilityLabel={t("common.back")}
+              hitSlop={10}
+            >
+              <Ionicons name="chevron-back" size={28} color={colors.ink} />
             </TouchableOpacity>
             <Text style={styles.modalTitle}>{t("missions.allDailyMissions")}</Text>
             <View style={{ width: 28 }} />
@@ -400,8 +379,13 @@ export function MissionsScreen() {
       >
         <SafeAreaView style={styles.safe} edges={["top"]}>
           <View style={[styles.modalHeader, { paddingTop: Math.max(12, insets.top) }]}>
-            <TouchableOpacity onPress={() => setShowWeeklyModal(false)}>
-              <Ionicons name="chevron-back" size={28} color="#1e293b" />
+            <TouchableOpacity
+              onPress={() => setShowWeeklyModal(false)}
+              accessibilityRole="button"
+              accessibilityLabel={t("common.back")}
+              hitSlop={10}
+            >
+              <Ionicons name="chevron-back" size={28} color={colors.ink} />
             </TouchableOpacity>
             <Text style={styles.modalTitle}>{t("missions.allWeeklyMissions")}</Text>
             <View style={{ width: 28 }} />
@@ -418,49 +402,48 @@ export function MissionsScreen() {
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: "#ecfdf5" },
+  safe: { flex: 1, backgroundColor: colors.paper },
   content: { padding: 20, paddingBottom: 40 },
-  title: { fontSize: 26, fontWeight: "700", color: "#1e293b", marginBottom: 6 },
-  subtitle: { color: "#475569", fontSize: 13, marginBottom: 20 },
-  card: { backgroundColor: "#fff", borderWidth: 1, borderRadius: 16, padding: 16, marginBottom: 14 },
+  title: { fontSize: 26, fontFamily: fonts.display, color: colors.ink, marginBottom: 6 },
+  subtitle: { color: colors.muted, fontFamily: fonts.body, fontSize: 14, marginBottom: 20 },
+  card: { backgroundColor: colors.card, borderWidth: 1, borderRadius: 20, padding: 16, marginBottom: 14 },
   cardHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 12 },
   cardTitleRow: { flexDirection: "row", alignItems: "center", gap: 8 },
-  cardTitle: { fontSize: 16, fontWeight: "700", color: "#1e293b" },
-  showMore: { backgroundColor: "#ecfdf5", paddingHorizontal: 10, paddingVertical: 4, borderRadius: 8 },
-  showMoreText: { color: "#059669", fontSize: 12, fontWeight: "600" },
-  missionItem: { backgroundColor: "#ecfdf5", borderWidth: 1, borderColor: "#a7f3d0", borderRadius: 12, padding: 14, marginBottom: 12 },
+  cardTitle: { fontSize: 16, fontFamily: fonts.display, color: colors.ink },
+  showMore: { backgroundColor: colors.leafSoft, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 8 },
+  showMoreText: { color: colors.leaf, fontSize: 13, fontFamily: fonts.bold },
+  missionItem: { backgroundColor: colors.leafSoft, borderWidth: 1, borderColor: colors.line, borderRadius: 12, padding: 14, marginBottom: 12 },
   missionCompact: { marginBottom: 10 },
-  missionDaily: { backgroundColor: "#ecfdf5", borderColor: "#a7f3d0" },
-  missionWeekly: { backgroundColor: "#faf5ff", borderColor: "#e9d5ff" },
+  missionDaily: { backgroundColor: colors.leafSoft, borderColor: colors.line },
+  missionWeekly: { backgroundColor: colors.grapeSoft, borderColor: colors.grapeSoft },
   missionTop: { flexDirection: "row", alignItems: "flex-start", gap: 8, marginBottom: 6 },
-  missionTitle: { fontWeight: "600", color: "#1e293b", fontSize: 14 },
-  rewardBadge: { backgroundColor: "#10b981", paddingHorizontal: 10, paddingVertical: 3, borderRadius: 99 },
-  rewardBadgeDaily: { backgroundColor: "#10b981" },
-  rewardBadgeWeekly: { backgroundColor: "#c084fc" },
-  rewardText: { color: "#fff", fontSize: 11, fontWeight: "700" },
-  missionDesc: { color: "#475569", fontSize: 12, lineHeight: 18 },
-  syncText: { color: "#0f766e", fontSize: 12, marginBottom: 10 },
+  missionTitle: { fontFamily: fonts.bold, color: colors.ink, fontSize: 15 },
+  rewardBadge: { backgroundColor: colors.leaf, paddingHorizontal: 10, paddingVertical: 3, borderRadius: 99 },
+  rewardBadgeDaily: { backgroundColor: colors.leaf },
+  rewardBadgeWeekly: { backgroundColor: colors.grapeInk },
+  rewardText: { color: colors.white, fontSize: 13, fontFamily: fonts.bold },
+  missionDesc: { color: colors.muted, fontFamily: fonts.body, fontSize: 13, lineHeight: 18 },
+  syncText: { color: colors.leaf, fontFamily: fonts.body, fontSize: 13, marginBottom: 10 },
   progressHeaderRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginTop: 10, marginBottom: 6 },
-  progressLabel: { color: "#0f172a", fontSize: 12, fontWeight: "600" },
-  progressPercent: { color: "#475569", fontSize: 12, fontWeight: "700" },
-  progressDone: { color: "#059669" },
-  progressTrack: { height: 9, borderRadius: 999, backgroundColor: "#ffffff", borderWidth: 1, borderColor: "#e2e8f0", overflow: "hidden" },
-  progressFill: { height: "100%", borderRadius: 999 },
+  progressLabel: { color: colors.ink, fontSize: 13, fontFamily: fonts.bold },
+  progressPercent: { color: colors.muted, fontSize: 13, fontFamily: fonts.bold },
+  progressDone: { color: colors.leaf },
   progressFooterRow: { marginTop: 10, gap: 8 },
-  progressHint: { color: "#64748b", fontSize: 12, lineHeight: 18 },
-  claimButton: { alignSelf: "flex-start", backgroundColor: "#0f766e", paddingHorizontal: 14, paddingVertical: 8, borderRadius: 999 },
+  progressHint: { color: colors.muted, fontFamily: fonts.body, fontSize: 13, lineHeight: 18 },
+  claimError: { color: colors.coralInk, fontFamily: fonts.bold, fontSize: 13 },
+  claimButton: { alignSelf: "flex-start", backgroundColor: colors.leaf, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 999 },
   claimButtonDisabled: { opacity: 0.65 },
-  claimButtonText: { color: "#fff", fontSize: 12, fontWeight: "700" },
+  claimButtonText: { color: colors.white, fontSize: 13, fontFamily: fonts.bold },
   loadingContainer: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, paddingVertical: 16 },
-  loadingText: { color: "#64748b", fontSize: 13 },
-  noMissionsText: { color: "#64748b", fontSize: 13, textAlign: "center", paddingVertical: 16 },
+  loadingText: { color: colors.muted, fontFamily: fonts.body, fontSize: 14 },
+  noMissionsText: { color: colors.muted, fontFamily: fonts.body, fontSize: 14, textAlign: "center", paddingVertical: 16 },
   leaderboardStateRow: { paddingVertical: 12, alignItems: "center", justifyContent: "center", gap: 8 },
-  leaderboardStateText: { color: "#64748b", fontSize: 13, textAlign: "center" },
+  leaderboardStateText: { color: colors.muted, fontFamily: fonts.body, fontSize: 14, textAlign: "center" },
   leaderRow: { flexDirection: "row", alignItems: "center", padding: 12, borderRadius: 12, borderWidth: 1, marginBottom: 8 },
-  rankNum: { fontWeight: "700", fontSize: 16, color: "#475569", width: 36 },
-  rankName: { flex: 1, fontWeight: "600", color: "#1e293b", fontSize: 14 },
-  rankScore: { fontWeight: "700", color: "#059669", fontSize: 14 },
-  modalHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 16, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: "#e2e8f0" },
-  modalTitle: { fontSize: 18, fontWeight: "700", color: "#1e293b" },
+  rankNum: { fontFamily: fonts.bold, fontSize: 16, color: colors.muted, width: 36 },
+  rankName: { flex: 1, fontFamily: fonts.bold, color: colors.ink, fontSize: 15 },
+  rankScore: { fontFamily: fonts.bold, color: colors.leaf, fontSize: 15 },
+  modalHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 16, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: colors.line },
+  modalTitle: { fontSize: 18, fontFamily: fonts.display, color: colors.ink },
   modalContent: { padding: 20, paddingBottom: 40 },
 });

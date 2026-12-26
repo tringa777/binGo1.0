@@ -1,23 +1,36 @@
 import { Platform } from "react-native";
 import Constants from "expo-constants";
-import { classifyTrashPhoto, ClassificationSource, TrashCategory } from "./trashStats";
+import { classifyOnDevice } from "./onDeviceModel/classify";
+import { CATEGORIES, type TrashCategory } from "./trashStats";
 import { supabase } from "./supabase";
 
-const ALLOWED_CATEGORIES = new Set<TrashCategory>(["cardboard", "glass", "metal", "paper", "plastic", "trash"]);
+/** Below this the app asks "is it plastic?" instead of saying so. */
+export const CONFIDENT_FROM = 0.6;
+
+export type Classification = {
+  /** null when nothing could look at the photo: the user picks instead. */
+  category: TrashCategory | null;
+  confidence: number;
+  /** True only for a trained-model prediction at or above CONFIDENT_FROM. */
+  isConfident: boolean;
+};
+
+const UNAVAILABLE: Classification = { category: null, confidence: 0, isConfident: false };
 
 type ClassifierResponse = {
   category: string;
   confidence: number;
-  /** "model" = real trained-model inference, "fallback" = server-side heuristic. Honestly reported by classifier_api.py. */
+  /** "model" = trained model, "fallback" = the server's color heuristic. */
   mode?: string;
 };
 
-const CLASSIFIER_TIMEOUT_MS = 2500;
+/** Long enough to upload a phone photo over mobile data. */
+const CLASSIFIER_TIMEOUT_MS = 8000;
 
 let lastWorkingBaseUrl: string | null = null;
 
 /**
- * How the classifier's address is resolved, in priority order, and why.
+ * How the address of the fallback server is resolved, in priority order, and why.
  *
  * 1. `lastWorkingBaseUrl` — whatever answered last time this session.
  *    Cheap and self-correcting; resets on app restart.
@@ -41,9 +54,8 @@ let lastWorkingBaseUrl: string | null = null;
  * 4/5. Android emulator loopback / same-device loopback — dev-only,
  *    last-resort candidates for the platforms where they make sense.
  *
- * If every candidate fails (including in production, where a real endpoint
- * simply isn't configured yet), this falls back to a local heuristic guess
- * — never presented to the user as real AI output; see `source` below.
+ * If every candidate fails, the result has no category and the app asks the
+ * user what the item is. It never makes one up.
  */
 function getApiBaseUrlCandidates(): string[] {
   const candidates: string[] = [];
@@ -75,73 +87,73 @@ function getApiBaseUrlCandidates(): string[] {
   return [...new Set(candidates)];
 }
 
-function buildImageFormData(photoUri: string): FormData {
+async function buildImageFormData(photoUri: string): Promise<FormData> {
   const form = new FormData();
-  form.append("image", {
-    uri: photoUri,
-    name: "capture.jpg",
-    type: "image/jpeg",
-  } as any);
+  if (Platform.OS === "web") {
+    // Browsers need the real bytes; the {uri} form below only exists in React Native.
+    const blob = await (await fetch(photoUri)).blob();
+    form.append("image", blob, "capture.jpg");
+  } else {
+    form.append("image", { uri: photoUri, name: "capture.jpg", type: "image/jpeg" } as any);
+  }
   return form;
 }
 
-export async function classifyTrashPhotoWithModel(
-  photoUri: string,
-): Promise<{ category: TrashCategory; confidence: number; source: ClassificationSource }> {
-  const baseUrls = getApiBaseUrlCandidates();
+async function getAuthHeader(): Promise<Record<string, string>> {
+  const { data } = (await supabase?.auth.getSession()) ?? {};
+  const token = data?.session?.access_token;
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
 
-  // Attach the current session's token so the server can require auth once
-  // it's deployed somewhere publicly reachable (server/classifier_api.py's
-  // JWT check). Harmless to send in local dev too.
-  let authHeader: Record<string, string> = {};
-  if (supabase) {
-    const { data } = await supabase.auth.getSession();
-    const token = data.session?.access_token;
-    if (token) {
-      authHeader = { Authorization: `Bearer ${token}` };
-    }
+function toClassification(result: { category: string; confidence: number }, trained: boolean): Classification | null {
+  const category = CATEGORIES.find((known) => known === result.category);
+  if (!category) return null;
+  const confidence = Math.max(0, Math.min(1, Number(result.confidence) || 0));
+  return { category, confidence, isConfident: trained && confidence >= CONFIDENT_FROM };
+}
+
+/**
+ * Runs the model on the device. If that fails, asks the classifier server where
+ * there is one. `dataUrl` is the photo as a data: URL, needed on phones.
+ */
+export async function classifyTrashPhotoWithModel(photoUri: string, dataUrl = photoUri): Promise<Classification> {
+  try {
+    const classification = toClassification(await classifyOnDevice(dataUrl), true);
+    if (classification) return classification;
+  } catch (error) {
+    console.warn("On-device classifier failed, trying the server:", error);
   }
+  return classifyOnServer(photoUri);
+}
 
-  for (const baseUrl of baseUrls) {
+async function classifyOnServer(photoUri: string): Promise<Classification> {
+  const headers = await getAuthHeader();
+
+  for (const baseUrl of getApiBaseUrlCandidates()) {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), CLASSIFIER_TIMEOUT_MS);
 
     try {
       const response = await fetch(`${baseUrl}/classify`, {
         method: "POST",
-        headers: authHeader,
-        body: buildImageFormData(photoUri),
+        headers,
+        body: await buildImageFormData(photoUri),
         signal: controller.signal,
       });
-
-      if (!response.ok) {
-        continue;
-      }
+      if (!response.ok) continue;
 
       const result = (await response.json()) as ClassifierResponse;
-      const category = String(result.category || "trash").toLowerCase() as TrashCategory;
-
-      if (!ALLOWED_CATEGORIES.has(category)) {
-        continue;
-      }
+      const classification = toClassification(result, result.mode === "model");
+      if (!classification) continue;
 
       lastWorkingBaseUrl = baseUrl;
-
-      return {
-        category,
-        confidence: Number(Math.max(0, Math.min(1, result.confidence ?? 0.5)).toFixed(4)),
-        source: result.mode === "model" ? "model" : "heuristic-server",
-      };
+      return classification;
     } catch {
-      // Try the next candidate quickly when one endpoint is unreachable.
+      // Unreachable or too slow: try the next candidate.
     } finally {
       clearTimeout(timeout);
     }
   }
 
-  // Never present this as real AI output — classifyTrashPhoto() always
-  // returns source: "heuristic-local", and callers (ReportScreen) must
-  // label it as an estimate, not a detection.
-  const fallback = await classifyTrashPhoto(photoUri);
-  return fallback;
+  return UNAVAILABLE;
 }

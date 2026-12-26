@@ -114,7 +114,7 @@ const WEEKLY_MISSION_POOL: Mission[] = [
   {
     id: "weekly-2",
     title: "Cover all waste types",
-    description: "Report trash from all 6 waste categories this week.",
+    description: "Report trash from 6 different waste categories this week.",
     reward: "+1,500 EcoXP",
     rewardXP: 1500,
     progressScope: "week",
@@ -409,6 +409,25 @@ export async function claimMissionRemote(
 }
 
 /**
+ * trashStats.ts moves a guest's captures and XP into the account at sign-in.
+ * The claims have to follow, or the same missions could be claimed again.
+ */
+async function adoptGuestClaims(category: MissionCategory, userKey: string): Promise<void> {
+  if (userKey === "guest") return;
+  const base = category === "daily" ? STORAGE_KEY_DAILY : STORAGE_KEY_WEEKLY;
+  const guestKey = getStorageKey(base, "guest");
+  const guest = await loadStoredMissions(guestKey);
+  if (!guest?.claimedMissionIds?.length) return;
+
+  if (getNow() < guest.nextRefreshAt) {
+    for (const missionId of guest.claimedMissionIds) {
+      await claimMissionReward(category, missionId, userKey);
+    }
+  }
+  await saveStoredMissions(guestKey, { ...guest, claimedMissionIds: [] });
+}
+
+/**
  * Pulls the current user's own claimed-mission rows for this category's
  * active period from the server and merges them into the local cache, so a
  * second device shows "Claimed" correctly even before anyone taps claim on
@@ -419,6 +438,7 @@ export async function syncClaimedMissionsFromServer(
   userKey = "guest",
 ): Promise<void> {
   if (!supabase) return;
+  await adoptGuestClaims(category, userKey);
 
   try {
     const { data, error } = await supabase

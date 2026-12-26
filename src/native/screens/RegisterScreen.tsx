@@ -3,15 +3,20 @@ import {
   View,
   Text,
   TextInput,
-  TouchableOpacity,
   StyleSheet,
   ScrollView,
   Switch,
-  ActivityIndicator,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import * as Linking from "expo-linking";
 import { router } from "expo-router";
+import { authErrorText } from "../../lib/authErrors";
 import { checkSupabaseReachable, getSupabaseConfigIssue, supabase } from "../../lib/supabase";
+import { colors, fonts, radius } from "../theme";
+import { BinBuddy } from "../ui/BinBuddy";
+import { Button } from "../ui/Button";
+import { Hills } from "../ui/Hills";
+import { Wordmark } from "../ui/Wordmark";
 import { useI18n } from "../../lib/i18n/I18nContext";
 
 export function RegisterScreen() {
@@ -27,9 +32,13 @@ export function RegisterScreen() {
   });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
-  const set = (key: string, value: string | boolean) =>
+  const set = (key: string, value: string | boolean) => {
+    // Editing the form (a mistyped email, say) brings the Register button back.
+    setNotice(null);
     setForm((prev) => ({ ...prev, [key]: value }));
+  };
 
   const handleRegister = async () => {
     setError(null);
@@ -46,43 +55,57 @@ export function RegisterScreen() {
       return;
     }
 
-    const reachabilityIssue = await checkSupabaseReachable();
-    if (reachabilityIssue) {
-      setError(reachabilityIssue);
-      return;
-    }
-
     if (!supabase) {
       setError(t("register.supabaseNotConfiguredFull"));
       return;
     }
 
+    // Before the first request, so a second tap can't sign up twice.
     setLoading(true);
     try {
-      const { error: signUpError } = await supabase.auth.signUp({
+      const reachabilityIssue = await checkSupabaseReachable();
+      if (reachabilityIssue) {
+        console.warn(reachabilityIssue);
+        setError(t("register.cannotReachSupabase"));
+        return;
+      }
+
+      const { data, error: signUpError } = await supabase.auth.signUp({
         email: form.email.trim(),
         password: form.password,
         options: {
           data: { name: form.name.trim(), address: form.address.trim() },
+          // Without this the confirmation link opens the project's Site URL,
+          // which is http://localhost:3000 on a new project.
+          emailRedirectTo: Linking.createURL("profile"),
         },
       });
 
       if (signUpError) {
-        setError(signUpError.message);
+        setError(t(authErrorText(signUpError) ?? "register.registrationFailed"));
         return;
       }
 
-      // Try signing in immediately so users land in the app directly.
+      if (data.session) {
+        router.replace("/(tabs)/home");
+        return;
+      }
+
+      // Supabase hides that an email is already registered: it reports success
+      // with a user that has no identities, and sends no email.
+      if (data.user?.identities?.length !== 0) {
+        setNotice(t("register.accountCreatedCheckEmail"));
+        return;
+      }
+
+      // The account may be theirs, so try the password they just typed.
       const { error: signInError } = await supabase.auth.signInWithPassword({
         email: form.email.trim(),
         password: form.password,
       });
 
       if (signInError) {
-        // Some projects require email confirmation before login — there is
-        // no session yet, so don't pretend the user is signed in.
-        setError(t("register.accountCreatedCheckEmail"));
-        router.push("/(tabs)/profile");
+        setError(t("register.alreadyHaveAccount"));
         return;
       }
 
@@ -103,29 +126,32 @@ export function RegisterScreen() {
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-      {/* Decorative circles */}
-      <View style={[styles.circle, { top: -60, left: -60, width: 180, height: 180, backgroundColor: "#a7f3d0" }]} />
-      <View style={[styles.circle, { bottom: -60, right: -60, width: 200, height: 200, backgroundColor: "#a7f3d0" }]} />
-
-      <View style={[styles.header, { paddingTop: Math.max(12, insets.top) }] }>
+      <View style={[styles.header, { paddingTop: insets.top + 12 }]}>
+        <Hills height={90} sun />
+        <BinBuddy size={96} />
+      </View>
+      <View style={styles.intro}>
         <Text style={styles.subtitle}>{t("register.welcomeTo")}</Text>
-        <Text style={styles.title}>
-          bin<Text style={styles.titleBold}>Go</Text>
-        </Text>
+        <Wordmark size={48} />
         <Text style={styles.description}>{t("register.description")}</Text>
       </View>
 
+      <View style={styles.form}>
       <TextInput
         style={styles.input}
         placeholder={t("register.fullNamePlaceholder")}
-        placeholderTextColor="#94a3b8"
+        accessibilityLabel={t("register.fullNamePlaceholder")}
+        autoComplete="name"
+        placeholderTextColor={colors.placeholder}
         value={form.name}
         onChangeText={(v) => set("name", v)}
       />
       <TextInput
         style={styles.input}
         placeholder={t("register.emailAddressPlaceholder")}
-        placeholderTextColor="#94a3b8"
+        accessibilityLabel={t("register.emailAddressPlaceholder")}
+        autoComplete="email"
+        placeholderTextColor={colors.placeholder}
         keyboardType="email-address"
         autoCapitalize="none"
         value={form.email}
@@ -134,7 +160,9 @@ export function RegisterScreen() {
       <TextInput
         style={styles.input}
         placeholder={t("register.passwordPlaceholderReg")}
-        placeholderTextColor="#94a3b8"
+        accessibilityLabel={t("register.passwordPlaceholderReg")}
+        autoComplete="new-password"
+        placeholderTextColor={colors.placeholder}
         secureTextEntry
         value={form.password}
         onChangeText={(v) => set("password", v)}
@@ -142,7 +170,9 @@ export function RegisterScreen() {
       <TextInput
         style={styles.input}
         placeholder={t("register.confirmPasswordPlaceholderReg")}
-        placeholderTextColor="#94a3b8"
+        accessibilityLabel={t("register.confirmPasswordPlaceholderReg")}
+        autoComplete="new-password"
+        placeholderTextColor={colors.placeholder}
         secureTextEntry
         value={form.confirmPassword}
         onChangeText={(v) => set("confirmPassword", v)}
@@ -150,81 +180,61 @@ export function RegisterScreen() {
       <TextInput
         style={styles.input}
         placeholder={t("register.addressPlaceholder")}
-        placeholderTextColor="#94a3b8"
+        accessibilityLabel={t("register.addressPlaceholder")}
+        placeholderTextColor={colors.placeholder}
         value={form.address}
         onChangeText={(v) => set("address", v)}
       />
 
       <View style={styles.termsRow}>
         <Switch
+          accessibilityLabel={t("register.acceptTerms")}
           value={form.acceptTerms}
           onValueChange={(v) => set("acceptTerms", v)}
-          trackColor={{ true: "#10b981" }}
-          thumbColor="#fff"
+          trackColor={{ true: colors.leaf, false: colors.line }}
+          thumbColor={colors.white}
         />
         <Text style={styles.termsText}>{t("register.acceptTerms")}</Text>
       </View>
 
-      {error ? <Text style={styles.errorText}>{error}</Text> : null}
+      {error ? <Text style={styles.errorText} accessibilityLiveRegion="polite">{error}</Text> : null}
 
-      <TouchableOpacity
-        style={[styles.button, loading && styles.buttonDisabled]}
-        onPress={handleRegister}
-        disabled={loading}
-        activeOpacity={0.85}
-      >
-        {loading
-          ? <ActivityIndicator color="#fff" />
-          : <Text style={styles.buttonText}>{t("register.registerBtn")}</Text>
-        }
-      </TouchableOpacity>
-
-      <TouchableOpacity onPress={() => router.push("/(tabs)/profile")} style={styles.skip}>
-        <Text style={styles.skipText}>{t("register.alreadyHaveAccount")}</Text>
-      </TouchableOpacity>
+      {notice ? (
+        <Text style={styles.noticeText} accessibilityLiveRegion="polite">{notice}</Text>
+      ) : (
+        <Button label={t("register.registerBtn")} onPress={handleRegister} loading={loading} />
+      )}
+      <Button
+        label={t("register.alreadyHaveAccount")}
+        variant="quiet"
+        onPress={() => router.push("/(tabs)/profile")}
+      />
+      </View>
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: "#f0fdf4" },
-  content: { padding: 24, paddingBottom: 48, alignItems: "center" },
-  circle: { position: "absolute", borderRadius: 999, opacity: 0.5 },
-  header: { alignItems: "center", marginBottom: 28, zIndex: 1 },
-  subtitle: { color: "#475569", fontSize: 14, marginBottom: 4 },
-  title: { fontSize: 48, color: "#059669", fontWeight: "300", marginBottom: 8 },
-  titleBold: { fontWeight: "700" },
-  description: { color: "#475569", fontSize: 13, textAlign: "center", lineHeight: 20 },
+  container: { flex: 1, backgroundColor: colors.paper },
+  content: { paddingBottom: 48 },
+  header: { alignItems: "center", paddingBottom: 14, backgroundColor: colors.skySoft, overflow: "hidden" },
+  intro: { alignItems: "center", padding: 20, paddingBottom: 12 },
+  subtitle: { fontFamily: fonts.body, fontSize: 16, color: colors.muted },
+  description: { fontFamily: fonts.body, fontSize: 15, lineHeight: 22, color: colors.muted, textAlign: "center" },
+  form: { width: "100%", maxWidth: 460, alignSelf: "center", paddingHorizontal: 24, gap: 12 },
   input: {
-    width: "100%",
-    borderWidth: 2,
-    borderColor: "#1e293b",
-    borderRadius: 99,
-    paddingHorizontal: 22,
+    borderWidth: 1.5,
+    borderColor: colors.line,
+    borderRadius: radius.small,
+    paddingHorizontal: 18,
     paddingVertical: 14,
-    fontSize: 15,
-    color: "#1e293b",
-    backgroundColor: "#fff",
-    marginBottom: 12,
+    fontFamily: fonts.body,
+    fontSize: 16,
+    color: colors.ink,
+    backgroundColor: colors.card,
   },
-  termsRow: { flexDirection: "row", alignItems: "center", gap: 10, marginBottom: 20, width: "100%" },
-  termsText: { color: "#475569", fontSize: 13 },
-  button: {
-    width: "100%",
-    backgroundColor: "#10b981",
-    paddingVertical: 16,
-    borderRadius: 16,
-    alignItems: "center",
-    shadowColor: "#10b981",
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    elevation: 4,
-    marginBottom: 16,
-  },
-  buttonText: { color: "#fff", fontWeight: "700", fontSize: 16 },
-  skip: { paddingVertical: 8 },
-  skipText: { color: "#059669", fontSize: 14 },
-  errorText: { color: "#dc2626", fontSize: 13, marginBottom: 12, textAlign: "center", width: "100%" },
-  buttonDisabled: { opacity: 0.6 },
+  termsRow: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 4 },
+  termsText: { flex: 1, fontFamily: fonts.body, fontSize: 15, color: colors.muted },
+  errorText: { fontFamily: fonts.bold, fontSize: 14, color: colors.danger, textAlign: "center" },
+  noticeText: { fontFamily: fonts.bold, fontSize: 16, lineHeight: 23, color: colors.leaf, textAlign: "center" },
 });

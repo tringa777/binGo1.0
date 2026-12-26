@@ -200,4 +200,15 @@ describe("syncClaimedMissionsFromServer", () => {
 
     expect(await isMissionClaimed("daily", missions[0].id, "user-5")).toBe(false);
   });
+
+  it("carries a guest's claims into the account, so they can't be claimed twice", async () => {
+    const missions = await getDailyMissions("guest");
+    await claimMissionReward("daily", missions[0].id, "guest");
+    mocks.from.mockReturnValue(makeSelectBuilder({ data: [], error: null }));
+
+    await syncClaimedMissionsFromServer("daily", "user-6");
+
+    expect(await isMissionClaimed("daily", missions[0].id, "user-6")).toBe(true);
+    expect(await isMissionClaimed("daily", missions[1].id, "user-6")).toBe(false);
+  });
 });

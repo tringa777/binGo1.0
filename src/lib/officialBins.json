@@ -1,0 +1,546 @@
+[
+ {
+  "id": "osm-n11134772278",
+  "latitude": 42.646822,
+  "longitude": 21.149103,
+  "kind": "container",
+  "name": null,
+  "capacityLiters": 1100
+ },
+ {
+  "id": "osm-n1142767483",
+  "latitude": 42.660551,
+  "longitude": 21.168277,
+  "kind": "basket",
+  "name": null,
+  "capacityLiters": 50
+ },
+ {
+  "id": "osm-n11930207775",
+  "latitude": 42.662562,
+  "longitude": 21.161533,
+  "kind": "container",
+  "name": null,
+  "capacityLiters": 1100
+ },
+ {
+  "id": "osm-n11992398770",
+  "latitude": 42.655793,
+  "longitude": 21.15824,
+  "kind": "bus_stop",
+  "name": "Katedralja",
+  "capacityLiters": 50
+ },
+ {
+  "id": "osm-n11992401569",
+  "latitude": 42.649049,
+  "longitude": 21.158063,
+  "kind": "bus_stop",
+  "name": "Ulpianë tek \"Baci\" - Posta",
+  "capacityLiters": 50
+ },
+ {
+  "id": "osm-n12020013406",
+  "latitude": 42.651152,
+  "longitude": 21.177623,
+  "kind": "bus_stop",
+  "name": "Nura Group",
+  "capacityLiters": 50
+ },
+ {
+  "id": "osm-n1215094112",
+  "latitude": 42.654372,
+  "longitude": 21.159228,
+  "kind": "bus_stop",
+  "name": "Ulpianë - \"ish-Benafi\"",
+  "capacityLiters": 50
+ },
+ {
+  "id": "osm-n12539089260",
+  "latitude": 42.655299,
+  "longitude": 21.1568,
+  "kind": "bus_stop",
+  "name": "Tek Nënkalimi",
+  "capacityLiters": 50
+ },
+ {
+  "id": "osm-n12544363539",
+  "latitude": 42.645838,
+  "longitude": 21.155604,
+  "kind": "bus_stop",
+  "name": "Tek Spitali \"Olive\"",
+  "capacityLiters": 50
+ },
+ {
+  "id": "osm-n12559423220",
+  "latitude": 42.648655,
+  "longitude": 21.182004,
+  "kind": "bus_stop",
+  "name": "Lagjja Tregtia - HIG",
+  "capacityLiters": 50
+ },
+ {
+  "id": "osm-n12569576901",
+  "latitude": 42.673345,
+  "longitude": 21.198124,
+  "kind": "bus_stop",
+  "name": "Parku i Germise (Kolovice)",
+  "capacityLiters": 50
+ },
+ {
+  "id": "osm-n12576559227",
+  "latitude": 42.653498,
+  "longitude": 21.14954,
+  "kind": "bus_stop",
+  "name": "Lakrishtë",
+  "capacityLiters": 50
+ },
+ {
+  "id": "osm-n13547292307",
+  "latitude": 42.66545,
+  "longitude": 21.159542,
+  "kind": "bus_stop",
+  "name": "Te Qafa - Numero Uno",
+  "capacityLiters": 50
+ },
+ {
+  "id": "osm-n1458787621",
+  "latitude": 42.664886,
+  "longitude": 21.160534,
+  "kind": "bus_stop",
+  "name": "Qafa",
+  "capacityLiters": 50
+ },
+ {
+  "id": "osm-n1458787632",
+  "latitude": 42.666806,
+  "longitude": 21.164912,
+  "kind": "bus_stop",
+  "name": "Rr. Agim Ramadani - te \"Plepat\"",
+  "capacityLiters": 50
+ },
+ {
+  "id": "osm-n1458787654",
+  "latitude": 42.661004,
+  "longitude": 21.158807,
+  "kind": "bus_stop",
+  "name": "NEWBORN",
+  "capacityLiters": 50
+ },
+ {
+  "id": "osm-n1458787667",
+  "latitude": 42.666889,
+  "longitude": 21.164587,
+  "kind": "bus_stop",
+  "name": "Rr. Agim Ramadani - Prapa Komunës",
+  "capacityLiters": 50
+ },
+ {
+  "id": "osm-n2070906980",
+  "latitude": 42.651907,
+  "longitude": 21.164027,
+  "kind": "bus_stop",
+  "name": "Hyrja e Qendës Studentore",
+  "capacityLiters": 50
+ },
+ {
+  "id": "osm-n2070906981",
+  "latitude": 42.651847,
+  "longitude": 21.163757,
+  "kind": "bus_stop",
+  "name": "Fontana",
+  "capacityLiters": 50
+ },
+ {
+  "id": "osm-n2989330254",
+  "latitude": 42.666469,
+  "longitude": 21.177014,
+  "kind": "bus_stop",
+  "name": "SH. F. L. \"Gjergj Fishta\"",
+  "capacityLiters": 50
+ },
+ {
+  "id": "osm-n4321932197",
+  "latitude": 42.647271,
+  "longitude": 21.164546,
+  "kind": "bus_stop",
+  "name": "QKUK (Fakulteti Teknik)",
+  "capacityLiters": 50
+ },
+ {
+  "id": "osm-n4321932198",
+  "latitude": 42.648334,
+  "longitude": 21.163512,
+  "kind": "bus_stop",
+  "name": "Rrethi i Spitalit",
+  "capacityLiters": 50
+ },
+ {
+  "id": "osm-n4342371169",
+  "latitude": 42.647568,
+  "longitude": 21.161952,
+  "kind": "bus_stop",
+  "name": "Rrethi i Spitalit",
+  "capacityLiters": 50
+ },
+ {
+  "id": "osm-n4434318892",
+  "latitude": 42.662414,
+  "longitude": 21.165125,
+  "kind": "bus_stop",
+  "name": "Rr. Agim Ramadani - Përballë Teatrit",
+  "capacityLiters": 50
+ },
+ {
+  "id": "osm-n4434319590",
+  "latitude": 42.6626,
+  "longitude": 21.164813,
+  "kind": "bus_stop",
+  "name": "Rr. Agim Ramadani - Prapa Teatrit",
+  "capacityLiters": 50
+ },
+ {
+  "id": "osm-n4434324490",
+  "latitude": 42.659484,
+  "longitude": 21.164827,
+  "kind": "bus_stop",
+  "name": "Rr. Agim Ramadani - Ministria e Arsimit",
+  "capacityLiters": 50
+ },
+ {
+  "id": "osm-n4434334789",
+  "latitude": 42.658735,
+  "longitude": 21.164346,
+  "kind": "bus_stop",
+  "name": "Rr. Agim Ramadani - Fakulteti Ekonomik",
+  "capacityLiters": 50
+ },
+ {
+  "id": "osm-n4434334790",
+  "latitude": 42.653409,
+  "longitude": 21.168084,
+  "kind": "bus_stop",
+  "name": "Furra Qerimi 1",
+  "capacityLiters": 50
+ },
+ {
+  "id": "osm-n4436241093",
+  "latitude": 42.656229,
+  "longitude": 21.18048,
+  "kind": "bus_stop",
+  "name": "Banesat e Bardha",
+  "capacityLiters": 50
+ },
+ {
+  "id": "osm-n4436241094",
+  "latitude": 42.656073,
+  "longitude": 21.180692,
+  "kind": "bus_stop",
+  "name": "Banesat e Standardit",
+  "capacityLiters": 50
+ },
+ {
+  "id": "osm-n4436261491",
+  "latitude": 42.655263,
+  "longitude": 21.162468,
+  "kind": "bus_stop",
+  "name": "Fakulteti Filozofik",
+  "capacityLiters": 50
+ },
+ {
+  "id": "osm-n4436274090",
+  "latitude": 42.652861,
+  "longitude": 21.159072,
+  "kind": "bus_stop",
+  "name": "Ulpianë - te Tregu",
+  "capacityLiters": 50
+ },
+ {
+  "id": "osm-n4436286092",
+  "latitude": 42.660551,
+  "longitude": 21.158716,
+  "kind": "bus_stop",
+  "name": "Memoriali \"Heroinat\"",
+  "capacityLiters": 50
+ },
+ {
+  "id": "osm-n4436323989",
+  "latitude": 42.655012,
+  "longitude": 21.162515,
+  "kind": "bus_stop",
+  "name": "Përballë Fakulteti Filzofik",
+  "capacityLiters": 50
+ },
+ {
+  "id": "osm-n4436337190",
+  "latitude": 42.651917,
+  "longitude": 21.170213,
+  "kind": "bus_stop",
+  "name": "Sh.M.L. \"Ismail Qemaili\"",
+  "capacityLiters": 50
+ },
+ {
+  "id": "osm-n4436381092",
+  "latitude": 42.654749,
+  "longitude": 21.154107,
+  "kind": "bus_stop",
+  "name": "Dardania",
+  "capacityLiters": 50
+ },
+ {
+  "id": "osm-n4436391290",
+  "latitude": 42.653743,
+  "longitude": 21.151325,
+  "kind": "bus_stop",
+  "name": "Dardani - Perballe Lakrishtës",
+  "capacityLiters": 50
+ },
+ {
+  "id": "osm-n4436431590",
+  "latitude": 42.654724,
+  "longitude": 21.154716,
+  "kind": "bus_stop",
+  "name": "Dardania \"Ibër Lepenci\"",
+  "capacityLiters": 50
+ },
+ {
+  "id": "osm-n4447513493",
+  "latitude": 42.666344,
+  "longitude": 21.176965,
+  "kind": "bus_stop",
+  "name": "SH. F. L \"Gjergj Fishta\"",
+  "capacityLiters": 50
+ },
+ {
+  "id": "osm-n4469391589",
+  "latitude": 42.64742,
+  "longitude": 21.158457,
+  "kind": "bus_stop",
+  "name": "Sheshi \"Idriz Seferi\" - Rrethi i Flamurit",
+  "capacityLiters": 50
+ },
+ {
+  "id": "osm-n4490589406",
+  "latitude": 42.664322,
+  "longitude": 21.160831,
+  "kind": "bus_stop",
+  "name": "Shtëpia e Shëndetit",
+  "capacityLiters": 50
+ },
+ {
+  "id": "osm-n5026597552",
+  "latitude": 42.664077,
+  "longitude": 21.164721,
+  "kind": "basket",
+  "name": null,
+  "capacityLiters": 50
+ },
+ {
+  "id": "osm-n517589643",
+  "latitude": 42.647186,
+  "longitude": 21.158516,
+  "kind": "bus_stop",
+  "name": "Sheshi \"Idriz Seferi\" - Sh. M. L. \"Dr. Ali Sokoli\"",
+  "capacityLiters": 50
+ },
+ {
+  "id": "osm-n5320470521",
+  "latitude": 42.631078,
+  "longitude": 21.151607,
+  "kind": "bus_stop",
+  "name": "Veternik tek \"Albi Mall\"",
+  "capacityLiters": 50
+ },
+ {
+  "id": "osm-n5644143890",
+  "latitude": 42.659283,
+  "longitude": 21.157241,
+  "kind": "basket",
+  "name": null,
+  "capacityLiters": 50
+ },
+ {
+  "id": "osm-n5766158311",
+  "latitude": 42.654961,
+  "longitude": 21.177591,
+  "kind": "bus_stop",
+  "name": "Ndërtesat E Bardha",
+  "capacityLiters": 50
+ },
+ {
+  "id": "osm-n6037808862",
+  "latitude": 42.653172,
+  "longitude": 21.16851,
+  "kind": "bus_stop",
+  "name": "Furra \"Qerimi 1\"",
+  "capacityLiters": 50
+ },
+ {
+  "id": "osm-n623714761",
+  "latitude": 42.647702,
+  "longitude": 21.157089,
+  "kind": "bus_stop",
+  "name": "Rrethi i Flamurit",
+  "capacityLiters": 50
+ },
+ {
+  "id": "osm-n625872287",
+  "latitude": 42.650583,
+  "longitude": 21.158203,
+  "kind": "bus_stop",
+  "name": "PTK - Ulpianë",
+  "capacityLiters": 50
+ },
+ {
+  "id": "osm-n6770618369",
+  "latitude": 42.65034,
+  "longitude": 21.173769,
+  "kind": "bus_stop",
+  "name": "Rruga B",
+  "capacityLiters": 50
+ },
+ {
+  "id": "osm-n6854988646",
+  "latitude": 42.651335,
+  "longitude": 21.141866,
+  "kind": "bus_stop",
+  "name": "FSK - Shkolla Ekonomike",
+  "capacityLiters": 50
+ },
+ {
+  "id": "osm-n6854988647",
+  "latitude": 42.650702,
+  "longitude": 21.140623,
+  "kind": "bus_stop",
+  "name": "Sh. M. L. Ekonomike",
+  "capacityLiters": 50
+ },
+ {
+  "id": "osm-n6855574193",
+  "latitude": 42.667301,
+  "longitude": 21.16789,
+  "kind": "bus_stop",
+  "name": "Gjimnazi \"Ahmet Gashi\"",
+  "capacityLiters": 50
+ },
+ {
+  "id": "osm-n6855612873",
+  "latitude": 42.649568,
+  "longitude": 21.165597,
+  "kind": "bus_stop",
+  "name": "Fakulteti Teknik",
+  "capacityLiters": 50
+ },
+ {
+  "id": "osm-n6855612874",
+  "latitude": 42.649625,
+  "longitude": 21.166043,
+  "kind": "bus_stop",
+  "name": "Fakulteti Teknik",
+  "capacityLiters": 50
+ },
+ {
+  "id": "osm-n7235331085",
+  "latitude": 42.645023,
+  "longitude": 21.156414,
+  "kind": "bus_stop",
+  "name": "Tek \"Exfis-i\"",
+  "capacityLiters": 50
+ },
+ {
+  "id": "osm-n7549198867",
+  "latitude": 42.652815,
+  "longitude": 21.174291,
+  "kind": "bus_stop",
+  "name": "Nënstacioni i Termokosit në Bregun e Diellit",
+  "capacityLiters": 50
+ },
+ {
+  "id": "osm-n7570015112",
+  "latitude": 42.646839,
+  "longitude": 21.184579,
+  "kind": "bus_stop",
+  "name": "Rrethi i Matit",
+  "capacityLiters": 50
+ },
+ {
+  "id": "osm-n7570015113",
+  "latitude": 42.649898,
+  "longitude": 21.179721,
+  "kind": "bus_stop",
+  "name": "Ndërtesat \"Tregtia\"",
+  "capacityLiters": 50
+ },
+ {
+  "id": "osm-n7570255826",
+  "latitude": 42.646681,
+  "longitude": 21.165416,
+  "kind": "bus_stop",
+  "name": "QKUK",
+  "capacityLiters": 50
+ },
+ {
+  "id": "osm-n7575632739",
+  "latitude": 42.644688,
+  "longitude": 21.146286,
+  "kind": "bus_stop",
+  "name": "Kompleksi \"Prishtina Star\"",
+  "capacityLiters": 50
+ },
+ {
+  "id": "osm-n7575632740",
+  "latitude": 42.646811,
+  "longitude": 21.148873,
+  "kind": "bus_stop",
+  "name": "Përballë Kopshitit \"Cicërimat\"",
+  "capacityLiters": 50
+ },
+ {
+  "id": "osm-n7575805992",
+  "latitude": 42.650213,
+  "longitude": 21.174071,
+  "kind": "bus_stop",
+  "name": "Kompleksi \"P. Dërvisholli\"",
+  "capacityLiters": 50
+ },
+ {
+  "id": "osm-n7722275219",
+  "latitude": 42.647364,
+  "longitude": 21.160677,
+  "kind": "container",
+  "name": null,
+  "capacityLiters": 2200
+ },
+ {
+  "id": "osm-n9338733933",
+  "latitude": 42.648599,
+  "longitude": 21.16011,
+  "kind": "container",
+  "name": null,
+  "capacityLiters": 1100
+ },
+ {
+  "id": "osm-n9338733934",
+  "latitude": 42.647438,
+  "longitude": 21.161232,
+  "kind": "container",
+  "name": null,
+  "capacityLiters": 1100
+ },
+ {
+  "id": "osm-w1354692394",
+  "latitude": 42.657026,
+  "longitude": 21.154478,
+  "kind": "container",
+  "name": null,
+  "capacityLiters": 1100
+ },
+ {
+  "id": "osm-w1377306459",
+  "latitude": 42.650437,
+  "longitude": 21.180804,
+  "kind": "container",
+  "name": null,
+  "capacityLiters": 1100
+ }
+]

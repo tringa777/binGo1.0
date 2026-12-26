@@ -57,12 +57,10 @@ function report(name, pass, detail = "") {
   }
 }
 
-async function testDisplayExpNoEmail() {
-  console.log("\n[1] display_exp must never expose email");
+async function testDisplayExpClosed() {
+  console.log("\n[1] display_exp, which reads auth.users, is closed to the API");
   const res = await fetch(`${URL}/rest/v1/display_exp?select=*&limit=5`, { headers });
-  const rows = await res.json();
-  const leaked = Array.isArray(rows) && rows.some((row) => "email" in row);
-  report("no row contains an 'email' field", res.ok && !leaked, leaked ? "email field present!" : `HTTP ${res.status}`);
+  report("anon cannot read it", !res.ok, `HTTP ${res.status}`);
 }
 
 async function testBinsAnonDeleteDenied() {
@@ -210,9 +208,31 @@ async function testCaptureRecordsAnonInsertDenied() {
   report("anon INSERT on capture_records is rejected", !inserted, inserted ? `HTTP ${res.status} — insert succeeded!` : undefined);
 }
 
+async function testBinDepositsAnonInsertDenied() {
+  console.log("\n[12] anon cannot insert bin_deposits");
+  const res = await fetch(`${URL}/rest/v1/bin_deposits`, {
+    method: "POST",
+    headers: { ...headers, "Content-Type": "application/json", Prefer: "return=representation" },
+    body: JSON.stringify({ bin_id: "bin-demo-1", items: 1 }),
+  });
+  const inserted = res.ok;
+  if (inserted) {
+    // Clean up if the insert unexpectedly succeeded (would only happen if RLS regressed).
+    const body = await res.json().catch(() => null);
+    const id = Array.isArray(body) ? body[0]?.id : undefined;
+    if (id) {
+      await fetch(`${URL}/rest/v1/bin_deposits?id=eq.${id}`, {
+        method: "DELETE",
+        headers: { apikey: env.SUPABASE_SECRET_KEY ?? ANON_KEY, Authorization: `Bearer ${env.SUPABASE_SECRET_KEY ?? ANON_KEY}` },
+      }).catch(() => {});
+    }
+  }
+  report("anon INSERT on bin_deposits is rejected", !inserted, inserted ? `HTTP ${res.status} — insert succeeded!` : undefined);
+}
+
 console.log(`Running RLS regression checks against ${URL}\n(anon-key coverage only — see script header for scope)`);
 
-await testDisplayExpNoEmail();
+await testDisplayExpClosed();
 await testBinsAnonDeleteDenied();
 await testBinsAnonInsertDenied();
 await testLeaderboardAnonUpdateDenied();
@@ -223,6 +243,7 @@ await testBinReportsAnonInsertDenied();
 await testBinReportsPubliclyReadable();
 await testCaptureRecordsAnonReadDenied();
 await testCaptureRecordsAnonInsertDenied();
+await testBinDepositsAnonInsertDenied();
 
 console.log(`\n${failures === 0 ? "All checks passed." : `${failures} check(s) FAILED.`}`);
 process.exit(failures === 0 ? 0 : 1);

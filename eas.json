@@ -9,16 +9,10 @@
       "distribution": "internal"
     },
     "preview": {
-      "distribution": "internal",
-      "env": {
-        "EXPO_PUBLIC_CLASSIFIER_API_URL": "https://REPLACE_WITH_STAGING_CLASSIFIER_URL"
-      }
+      "distribution": "internal"
     },
     "production": {
-      "autoIncrement": true,
-      "env": {
-        "EXPO_PUBLIC_CLASSIFIER_API_URL": "https://REPLACE_WITH_PRODUCTION_CLASSIFIER_URL"
-      }
+      "autoIncrement": true
     }
   },
   "submit": {
